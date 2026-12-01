@@ -2,4 +2,4 @@
 
 中文文档现为仓库默认首页，请阅读 [README.md](README.md)。
 
-[English](README.en.md) · [v2.1.1 更新说明](docs/releases/v2.1.1.md)
+[English](README.en.md) · [v2.1.2 更新说明](docs/releases/v2.1.2.md)

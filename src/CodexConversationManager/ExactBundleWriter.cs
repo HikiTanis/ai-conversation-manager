@@ -50,13 +50,12 @@ internal static class ExactBundleWriter
 		Dictionary<string, string> idBySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		foreach (SessionInfo candidate in candidates)
 		{
-			if (string.IsNullOrWhiteSpace(candidate.ThreadId))
+			if (!Guid.TryParse(candidate.ThreadId, out _))
 			{
-				throw new InvalidDataException("所选对话缺少 Thread ID，已取消备份。");
+				throw new InvalidDataException("所选对话缺少有效的 Thread ID，已取消备份。");
 			}
 			string sourcePath = ResolveSourcePath(candidate);
 			ValidateSourceFormat(sourcePath);
-			ValidateFileNameThreadId(sourcePath, candidate.ThreadId);
 			string normalizedSource = NormalizePath(sourcePath);
 			if (string.Equals(normalizedSource, NormalizePath(fullOutputPath), StringComparison.OrdinalIgnoreCase))
 			{
@@ -95,15 +94,22 @@ internal static class ExactBundleWriter
 				index++;
 				progress?.Invoke(index, sessions.Count, session);
 				string sourcePath = sourceById[session.ThreadId];
+				string bundleFileName = StandaloneFileName(sourcePath, session.ThreadId);
+				bool segmentName = !string.Equals(bundleFileName, Path.GetFileName(RolloutStorage.PlainPath(sourcePath)), StringComparison.OrdinalIgnoreCase);
 				string snapshotPath = Path.Combine(snapshotDirectory, index.ToString("D4", CultureInfo.InvariantCulture) + "-" + session.ThreadId + ".jsonl");
-				if (RolloutStorage.IsCompressed(sourcePath))
+				var history = CodexRolloutHistory.Resolve(codexHome, sourcePath, session.ThreadId);
+				if (history.IsContinuation)
+				{
+					history.WriteStandalone(snapshotPath);
+				}
+				else if (RolloutStorage.IsCompressed(sourcePath))
 				{
 					string compressedSnapshot = snapshotPath + ".zst";
 					CopyConsistentSnapshot(sourcePath, compressedSnapshot);
 					RolloutStorage.DecodeFile(compressedSnapshot, snapshotPath);
 				}
 				else CopyConsistentSnapshot(sourcePath, snapshotPath);
-				ValidateEmbeddedThreadId(snapshotPath, session.ThreadId, sourcePath);
+				ValidateEmbeddedThreadId(snapshotPath, session.ThreadId, sourcePath, segmentName);
 
 				string relativePath = session.RelativePath;
 				if (string.IsNullOrWhiteSpace(relativePath))
@@ -111,6 +117,11 @@ internal static class ExactBundleWriter
 					relativePath = DeriveRelativePath(sourcePath, codexHome);
 				}
 				relativePath = NormalizeBundleRelativePath(RolloutStorage.PlainPath(relativePath));
+				if (segmentName)
+				{
+					// A standalone export retains the thread identity, not the physical page ID.
+					relativePath = relativePath.Substring(0, relativePath.LastIndexOf('/') + 1) + bundleFileName;
+				}
 				string prefix = session.Archived ? "archived_sessions/" : "sessions/";
 				string bundlePath = prefix + relativePath;
 				if (bundleSources.ContainsKey(bundlePath))
@@ -201,6 +212,7 @@ internal static class ExactBundleWriter
 
 	private static string ResolveSourcePath(SessionInfo session)
 	{
+		session.EnsureHistorySelected();
 		string stripped = TextHelpers.StripExtendedPrefix(session.SessionPath);
 		if (!string.IsNullOrWhiteSpace(stripped) && File.Exists(stripped))
 		{
@@ -219,24 +231,19 @@ internal static class ExactBundleWriter
 			throw new InvalidDataException("rollout must be .jsonl or .jsonl.zst: " + sourcePath);
 	}
 
-	private static void ValidateFileNameThreadId(string sourcePath, string expectedThreadId)
+	private static string StandaloneFileName(string sourcePath, string expectedThreadId)
 	{
-		if (!Guid.TryParse(expectedThreadId, out Guid expected))
-		{
-			throw new InvalidDataException("SessionInfo.ThreadId 不是有效 GUID：" + expectedThreadId);
-		}
-		MatchCollection matches = ThreadIdPattern.Matches(Path.GetFileName(sourcePath) ?? string.Empty);
-		if (matches.Count != 1 || !Guid.TryParse(matches[0].Value, out Guid fileId))
-		{
-			throw new InvalidDataException("普通 JSONL 的文件名必须包含且只包含一个 Thread GUID：" + TextHelpers.StripExtendedPrefix(sourcePath));
-		}
-		if (fileId != expected)
-		{
-			throw new InvalidDataException("rollout 文件名 GUID 与 SessionInfo.ThreadId 不一致，已取消备份：" + TextHelpers.StripExtendedPrefix(sourcePath));
-		}
+		string name = Path.GetFileName(RolloutStorage.PlainPath(sourcePath));
+		MatchCollection matches = ThreadIdPattern.Matches(name);
+		if (matches.Count == 0 || Guid.Parse(matches[0].Value) != Guid.Parse(expectedThreadId))
+			throw new InvalidDataException("rollout 文件名 GUID 与 Thread ID 不一致，已取消备份：" + sourcePath);
+		if (matches.Count == 1) return name;
+		if (matches.Count == 2 && CodexRolloutHistory.TryGetFileIds(sourcePath, out _, out _))
+			return name.Substring(0, matches[0].Index + matches[0].Length) + ".jsonl";
+		throw new InvalidDataException("rollout 文件名包含无法判定归属的 GUID，已取消备份：" + sourcePath);
 	}
 
-	private static void ValidateEmbeddedThreadId(string snapshotPath, string expectedThreadId, string sourcePath)
+	private static void ValidateEmbeddedThreadId(string snapshotPath, string expectedThreadId, string sourcePath, bool segmentName)
 	{
 		string firstLine;
 		using (FileStream stream = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
@@ -263,6 +270,13 @@ internal static class ExactBundleWriter
 			throw new InvalidDataException("rollout 首行缺少有效的 session_meta.payload：" + TextHelpers.StripExtendedPrefix(sourcePath));
 		}
 		string embeddedId = ConversationLineage.ResolveCurrentThreadId(payload, string.Empty);
+		bool paginated = string.Equals(ConversationLineage.GetString(payload, "history_mode"), CodexHistoryMode.Paginated, StringComparison.OrdinalIgnoreCase);
+		if ((segmentName && (!paginated || (payload.TryGetValue("rollout_id", out object rolloutId) && rolloutId != null))) ||
+			(payload.TryGetValue("history_base", out object historyBase) && historyBase != null) ||
+			(paginated && !string.Equals(ConversationLineage.GetString(root, "ordinal"), "0", StringComparison.Ordinal)))
+		{
+			throw new InvalidDataException("无法验证分页会话已包含完整历史，已取消备份：" + sourcePath);
+		}
 		if (!Guid.TryParse(embeddedId, out Guid embedded) || !Guid.TryParse(expectedThreadId, out Guid expected) || embedded != expected)
 		{
 			throw new InvalidDataException("rollout 首行嵌入 ID 与 SessionInfo.ThreadId 不一致，已取消备份：" + TextHelpers.StripExtendedPrefix(sourcePath));

@@ -59,6 +59,7 @@ internal static class StorageSafetySelfTest
 
             home = Setup("current-desktop-catalog"); session = Session(home, id);
             WinSqliteMaintenance.AddDesktopCatalogTestThread(home, id, "delete selected", root);
+            WinSqliteMaintenance.AddDesktopCatalogTestThread(home, id, "retain other host", root, "remote-test");
             WinSqliteMaintenance.AddDesktopCatalogTestThread(home, childId, "keep unrelated", root);
             string legacyCatalog = Path.Combine(home, "sqlite", "codex-dev.db");
             string currentCatalog = Path.Combine(home, "sqlite", "codex.db");
@@ -75,7 +76,28 @@ internal static class StorageSafetySelfTest
             File.Delete(currentCatalog);
             Assert(WinSqliteMaintenance.FindDesktopCatalogDatabase(home) == legacyCatalog, "legacy-only desktop fallback failed");
             var legacyRemoval = WinSqliteMaintenance.RemoveDesktopCatalogThreads(home, new[] { id });
-            Assert(legacyRemoval.RemovedCatalogEntryCount == 1 && WinSqliteMaintenance.CountDesktopCatalogThreads(home, new[] { childId }) == 1, "legacy-only targeted cleanup failed");
+            Assert(legacyRemoval.RemovedCatalogEntryCount == 1 && legacyRemoval.RemovedTimelineEntryCount == 1
+                && legacyRemoval.OtherHostThreadIds.SetEquals(new[] { id }) && WinSqliteMaintenance.CountDesktopCatalogThreads(home, new[] { childId }) == 1,
+                "local deletion crossed host boundaries");
+            var retry = WinSqliteMaintenance.RemoveDesktopCatalogThreads(home, new[] { id });
+            Assert(retry.RemovedCatalogEntryCount == 0 && retry.RemovedTimelineEntryCount == 0 && retry.OtherHostThreadIds.Contains(id),
+                "retry lost the other host's identity");
+
+            home = Setup("shared-history");
+            session = Session(home, id, "rollout-2026-12-01T01-02-03");
+            var fork = Session(home, childId, "rollout-2026-12-01T04-05-06");
+            var lines = File.ReadAllLines(fork.SessionPath);
+            var serializer = JsonSerialization.NewSerializer();
+            var forkHeader = (Dictionary<string, object>)serializer.DeserializeObject(lines[0]);
+            var forkPayload = (Dictionary<string, object>)forkHeader["payload"];
+            forkPayload["history_mode"] = "paginated";
+            forkPayload["history_base"] = new { thread_id = id, end_ordinal_exclusive = 2, end_byte_offset = new FileInfo(session.SessionPath).Length };
+            forkHeader["ordinal"] = 2;
+            lines[0] = serializer.Serialize(forkHeader);
+            File.WriteAllLines(fork.SessionPath, lines, new UTF8Encoding(false));
+            Refuses(() => ConversationStorage.PreviewDeletionFiles(session, new[] { session }), "deleting the base of another conversation");
+            Assert(ConversationStorage.PreviewDeletionFiles(fork, new[] { fork }).SequenceEqual(new[] { fork.SessionPath }),
+                "deleting a fork included its base");
 
             home = Setup("lost-response"); session = Session(home, id); string original = File.ReadAllText(session.SessionPath);
             CodexAppServerThreadDeletion.TestOverride = (_, __) => { File.Delete(session.SessionPath); throw new TimeoutException("deleted but response lost"); };

@@ -12,6 +12,13 @@ internal sealed class SessionInfo : NotifyObject
 
 	public string SessionPath { get; set; }
 
+	internal string HistorySelectionError { get; set; }
+
+	internal void EnsureHistorySelected()
+	{
+		if (!string.IsNullOrEmpty(HistorySelectionError)) throw new System.IO.InvalidDataException(HistorySelectionError);
+	}
+
 	public string RelativePath { get; set; }
 
 	public string Cwd { get; set; }

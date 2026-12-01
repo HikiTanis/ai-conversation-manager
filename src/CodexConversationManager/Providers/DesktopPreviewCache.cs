@@ -42,10 +42,20 @@ internal static class DesktopPreviewCache
         // Disallow cache access through links, just like the catalog scanner.
         for (string current = full; current.Length >= prefix.Length; current = Path.GetDirectoryName(current))
             if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
-        return DesktopOperations.Hash(string.Join("\n", "v1", request.provider, request.language, prefix.ToUpperInvariant(), request.projectId, request.id, full.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks));
+        string lineage = request.provider == "codex" ? CodexRolloutHistory.Resolve(home, full, request.id).Fingerprint : string.Empty;
+        return DesktopOperations.Hash(string.Join("\n", "v2", lineage, request.provider, request.language, prefix.ToUpperInvariant(), request.projectId, request.id, full.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks));
     }
     public static object TryRead(DesktopReadBridge.Request request, string home)
     {
+        if (request.provider == "codex")
+        {
+            if (string.IsNullOrWhiteSpace(request.sessionPath) || !Guid.TryParse(request.id, out Guid id)) return null;
+            string database = WinSqliteMaintenance.FindActiveDatabase(home);
+            if (string.IsNullOrWhiteSpace(database)) return null;
+            string selected = WinSqliteReader.ReadThreads(database, id).FirstOrDefault()?.RolloutPath;
+            if (string.IsNullOrWhiteSpace(selected) || TextHelpers.CanonicalPath(request.sessionPath) !=
+                TextHelpers.CanonicalPath(RolloutStorage.ResolveExistingPath(TextHelpers.StripExtendedPrefix(selected)))) return null;
+        }
         string key = Key(request, home, request.sessionPath);
         return key == null ? null : Read(key, request.offset ?? 0);
     }
@@ -74,6 +84,7 @@ internal static class DesktopPreviewCache
     }
     public static object Create(DesktopReadBridge.Request request, string home, SessionInfo session)
     {
+        session.EnsureHistorySelected();
         string path = CodexCatalog.ResolveSessionPath(session);
         string key = Key(request, home, path);
         if (key == null) throw new IOException("Conversation changed. Refresh the list.");

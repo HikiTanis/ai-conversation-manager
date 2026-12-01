@@ -26,6 +26,25 @@ function snapshot(folder) {
   function walk(dir) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) walk(f); else entries[path.relative(folder, f)] = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } }
   walk(folder); return entries;
 }
+function initializeCodexIndex(home) {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+  db.exec(`
+    CREATE TABLE backfill_state(id INTEGER PRIMARY KEY, status TEXT NOT NULL, last_watermark TEXT, last_success_at INTEGER, updated_at INTEGER NOT NULL);
+    INSERT INTO backfill_state VALUES(1,'complete',NULL,123,123);
+    CREATE TABLE threads(
+      id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      source TEXT NOT NULL, model_provider TEXT NOT NULL, cwd TEXT NOT NULL, title TEXT NOT NULL,
+      sandbox_policy TEXT NOT NULL, approval_mode TEXT NOT NULL, tokens_used INTEGER DEFAULT 0,
+      has_user_event INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, archived_at INTEGER,
+      cli_version TEXT DEFAULT '', first_user_message TEXT DEFAULT '', memory_mode TEXT DEFAULT 'enabled',
+      preview TEXT DEFAULT '', recency_at INTEGER DEFAULT 0, recency_at_ms INTEGER DEFAULT 0, history_mode TEXT DEFAULT 'legacy'
+    );
+    CREATE TABLE thread_spawn_edges(parent_thread_id TEXT NOT NULL, child_thread_id TEXT PRIMARY KEY, status TEXT NOT NULL);
+  `);
+  db.close();
+}
+
 function compressSessions(home) {
   const zlib = require('node:zlib');
   function walk(dir) { if (!fs.existsSync(dir)) return; for (const e of fs.readdirSync(dir, {withFileTypes:true})) {
@@ -60,16 +79,29 @@ for (const [provider, compressed] of [['codex', false], ['codex', true], ['dsh',
   assert.deepEqual(snapshot(home), before, 'package summary must not write source data');
   assert.equal(request({ ...args, action: 'backup', projectIds: [project.id], output }).ok, false, 'never overwrite an existing backup');
   const destination = path.join(work, scenario, 'destination'); fs.mkdirSync(destination);
+  const target = path.join(work, scenario, 'restored-project');
+  const nativeProject = crypto.randomUUID();
   if (provider === 'dsh') {
     fs.mkdirSync(path.join(destination, 'storages')); fs.mkdirSync(path.join(destination, 'sessions'));
     fs.writeFileSync(path.join(destination, 'storages/workspace.json'), JSON.stringify({unit:{name:'workspace',version:2},global:{initialized:true,workspaceIds:[],archivedSessionIds:[],pinnedSessionIds:[]},tables:{workspaces:{}}}));
   } else {
+    initializeCodexIndex(destination);
+  }
+  if (compressed) {
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(path.join(destination, 'state_5.sqlite'));
-    db.exec("create table backfill_state(id integer primary key,status text not null,last_watermark text,last_success_at integer,updated_at integer not null);insert into backfill_state values(1,'complete',null,123,123);create table threads(id text primary key,rollout_path text not null,created_at integer not null,updated_at integer not null,source text not null,model_provider text not null,cwd text not null,title text not null,sandbox_policy text not null,approval_mode text not null,tokens_used integer default 0,has_user_event integer default 0,archived integer default 0,archived_at integer,cli_version text default '',first_user_message text default '',memory_mode text default 'enabled',preview text default '',recency_at integer default 0,recency_at_ms integer default 0,history_mode text default 'legacy');create table thread_spawn_edges(parent_thread_id text not null,child_thread_id text primary key,status text not null);"); db.close();
+    db.exec("CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}', position INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL);" +
+      "CREATE TABLE project_roots(project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(project_id,position));" +
+      "ALTER TABLE threads ADD COLUMN project_id TEXT REFERENCES projects(id);");
+    db.prepare('INSERT INTO projects(id,name,position,created_at_ms,updated_at_ms) VALUES(?,?,0,1,1)').run(nativeProject, 'Existing project');
+    db.prepare('INSERT INTO project_roots VALUES(?,0,?)').run(nativeProject, target);
+    db.close();
+    fs.writeFileSync(path.join(destination, '.codex-global-state.json'), JSON.stringify({
+      'local-projects': {'legacy-id': {id: 'legacy-id', rootPaths: [target], name: 'Existing project'}},
+      'project-order': ['legacy-id']
+    }));
   }
   const beforeInspect = snapshot(destination);
-  const target = path.join(work, scenario, 'restored-project');
   const importArgs = { provider, home: destination, package: output, target, map: true, restoreFiles: true, mode: 'merge', conflict: 'empty' };
   success({ ...importArgs, action: 'inspect' });
   assert.deepEqual(snapshot(destination), beforeInspect); assert.equal(fs.existsSync(target), false);
@@ -84,6 +116,30 @@ for (const [provider, compressed] of [['codex', false], ['codex', true], ['dsh',
   success({ ...importArgs, action: 'import', conflict: 'skip', mode: 'copy' });
   imported = success({ provider, home: destination, action: 'list' }, true);
   assert.equal(imported.projects.flatMap(p => p.sessions).length, 6);
+  if (compressed) {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(destination, 'state_5.sqlite'), {readOnly: true});
+    const assigned = db.prepare('SELECT id FROM threads WHERE project_id = ?').all(nativeProject).map(row => row.id);
+    const main = imported.projects.flatMap(p => p.sessions).filter(s => !s.subagent && !s.archived);
+    assert.ok(main.length > 0);
+    assert.deepEqual(assigned.sort(), main.map(s => s.id).sort());
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n, 1, 'merge/copy must reuse the native root');
+    db.close();
+    const legacy = JSON.parse(fs.readFileSync(path.join(destination, '.codex-global-state.json'), 'utf8'));
+    for (const session of main) assert.equal(legacy['thread-project-assignments'][session.id].projectId, 'legacy-id');
+    // Two distinct native projects can intentionally share a filesystem root.
+    const ambiguous = new DatabaseSync(path.join(destination, 'state_5.sqlite'));
+    const otherProject = crypto.randomUUID();
+    ambiguous.prepare('INSERT INTO projects(id,name,position,created_at_ms,updated_at_ms) VALUES(?,?,1,1,1)').run(otherProject, 'Other project');
+    ambiguous.prepare('INSERT INTO project_roots VALUES(?,0,?)').run(otherProject, target);
+    const rowsBefore = ambiguous.prepare('SELECT count(*) AS n FROM threads').get().n;
+    ambiguous.close();
+    const refused = request({...importArgs, action:'import', conflict:'skip', mode:'copy'});
+    assert.equal(refused.ok, false, 'ambiguous native project roots must be rejected');
+    const after = new DatabaseSync(path.join(destination, 'state_5.sqlite'), {readOnly:true});
+    assert.equal(after.prepare('SELECT count(*) AS n FROM threads').get().n, rowsBefore, 'failed assignment must roll back thread indexing');
+    after.close();
+  }
   assert.deepEqual(snapshot(home), before);
 });
 test('DSH archive, delete scope, trash restore and purge round trip', () => {
@@ -195,3 +251,70 @@ test('Codex paginated groups use indexed entry and fingerprint every fragment', 
   assert.equal(rejected.ok,false);assert.match(rejected.error,/changed/i);
   assert.deepEqual(snapshot(home),changed,'stale older-fragment plan must perform no writes');
 });
+
+for (const kind of ['same-thread', 'forked-compressed']) {
+  test(`Codex paginated ${kind} exports just the selected history and imports it into an empty profile`, () => {
+    const home = path.join(work, 'history-' + kind);
+    const directory = path.join(home, 'sessions', '2026', '12', '01');
+    const project = path.join(home, 'project');
+    const destination = path.join(home, 'destination');
+    for (const dir of [directory, project, destination]) fs.mkdirSync(dir, { recursive: true });
+    initializeCodexIndex(home);
+    initializeCodexIndex(destination);
+    const id = crypto.randomUUID();
+    const baseId = kind === 'same-thread' ? id : crypto.randomUUID();
+    const timestamp = '2026-12-01T15:00:00Z';
+    function record(ordinal, type, payload) { return JSON.stringify({ ordinal, timestamp, type, payload }) + '\n'; }
+    function meta(ordinal, thread, base) {
+      return record(ordinal, 'session_meta', {
+        id: thread, session_id: thread, cwd: project, timestamp, originator: 'codex-cli', source: 'cli',
+        cli_version: '0.172.0', model_provider: 'openai', history_mode: 'paginated', history_base: base,
+      });
+    }
+    function question(ordinal, text) {
+      return record(ordinal, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+    }
+    const baseFile = path.join(directory, `rollout-2026-12-01T14-50-00-${baseId}.jsonl`);
+    const baseText = meta(0, baseId) + record(1, 'turn_context', { turn_id: crypto.randomUUID(), cwd: project }) + question(2, '开头 first question');
+    fs.writeFileSync(baseFile, baseText + question(3, 'excluded future branch'));
+    const base = { thread_id: baseId, end_ordinal_exclusive: 3, end_byte_offset: Buffer.byteLength(baseText) };
+    const activeFile = path.join(directory, `rollout-2026-12-01T15-00-00-${id}_${crypto.randomUUID()}.jsonl`);
+    fs.writeFileSync(activeFile, meta(3, id, base) + question(4, '末段 last question'));
+    if (kind === 'forked-compressed') compressSessions(home);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+    const add = db.prepare(`INSERT INTO threads(id,rollout_path,created_at,updated_at,source,model_provider,cwd,title,sandbox_policy,approval_mode,history_mode)
+      VALUES(?,?,100,200,'cli','openai',?,'paged','read-only','never','paginated')`);
+    add.run(id, activeFile, project);
+    if (baseId !== id) add.run(baseId, baseFile, project);
+    db.close();
+
+    const sourceArgs = { provider: 'codex', home };
+    const selected = success({ ...sourceArgs, action: 'list' }, true).projects.find(p => p.sessions.some(s => s.id === id));
+    const messages = page => page.messages.map(message => message.text);
+    const expected = ['开头 first question', '末段 last question'];
+    const preview = { ...sourceArgs, action: 'preview', projectId: selected.id, id };
+    assert.deepEqual(messages(success(preview, true)), expected);
+    const output = path.join(home, 'full-history.codexchat');
+    success({ ...sourceArgs, action: 'backup', ids: [id], output });
+    const imports = { provider: 'codex', home: destination, package: output, map: false, restoreFiles: false, mode: 'copy', conflict: 'empty' };
+    success({ ...imports, action: 'inspect' });
+    success({ ...imports, action: 'import' });
+    const projects = success({ provider: 'codex', home: destination, action: 'list' }, true).projects;
+    const [imported] = projects.flatMap(p => p.sessions);
+    assert.notEqual(imported.id, id);
+    const restored = success({ ...preview, home: destination, projectId: projects[0].id, id: imported.id }, true);
+    assert.deepEqual(messages(restored), expected);
+    const records = fs.readFileSync(imported.path, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(records[0].payload.id, imported.id);
+    assert.ok(records.every(r => !r.payload.history_base));
+    assert.deepEqual(records.map(r => r.ordinal), records.map((_, i) => i));
+
+    // A cached preview or a previous successful export must not hide a missing ancestor.
+    fs.unlinkSync(kind === 'forked-compressed' ? baseFile + '.zst' : baseFile);
+    assert.equal(request(preview, true).ok, false);
+    const missingOutput = path.join(home, 'missing-base.codexchat');
+    assert.equal(request({ ...sourceArgs, action: 'backup', ids: [id], output: missingOutput }).ok, false);
+    assert.equal(fs.existsSync(missingOutput), false);
+  });
+}

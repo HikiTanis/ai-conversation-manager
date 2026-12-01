@@ -1,7 +1,11 @@
+using System.Collections.Generic;
+
 namespace CodexConversationManager;
 
 internal sealed class TargetedIndexResult
 {
+	internal Dictionary<string, string> NativeProjectsByRoot { get; set; }
+
 	public string DatabasePath { get; set; }
 
 	public string BackupPath { get; set; }

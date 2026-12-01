@@ -56,9 +56,10 @@ internal static class CodexCatalog
         if (!string.IsNullOrWhiteSpace(activeDatabase))
             foreach (var thread in WinSqliteReader.ReadThreads(activeDatabase))
                 if (!string.IsNullOrWhiteSpace(thread.Id) && !string.IsNullOrWhiteSpace(thread.RolloutPath)) currentPaths[thread.Id] = TextHelpers.CanonicalPath(RolloutStorage.ResolveExistingPath(TextHelpers.StripExtendedPrefix(thread.RolloutPath)));
-		Dictionary<string, SessionInfo> dictionary = sessions.Where((SessionInfo x) => !string.IsNullOrWhiteSpace(x.ThreadId)).GroupBy((SessionInfo x) => x.ThreadId, StringComparer.OrdinalIgnoreCase).ToDictionary((IGrouping<string, SessionInfo> group) => group.Key, (IGrouping<string, SessionInfo> group) => (from x in @group
-			orderby (currentPaths.TryGetValue(x.ThreadId, out string currentPath) && currentPath == TextHelpers.CanonicalPath(x.SessionPath)) descending, x.MetadataVerified descending, x.UpdatedDate descending
-			select x).First(), StringComparer.OrdinalIgnoreCase);
+		var dictionary = sessions.Where(s => !string.IsNullOrWhiteSpace(s.ThreadId))
+			.GroupBy(s => s.ThreadId, StringComparer.OrdinalIgnoreCase)
+			.ToDictionary(g => g.Key, g => CodexRolloutHistory.SelectHead(text, g,
+				currentPaths.TryGetValue(g.Key, out string p) ? p : null), StringComparer.OrdinalIgnoreCase);
 		Dictionary<string, string> dictionary2 = ReadSessionIndex(path);
 		catalogResult2.UsedCodexIndex = num > 0 && dictionary2.Count > 0;
 		foreach (SessionInfo value4 in dictionary.Values)

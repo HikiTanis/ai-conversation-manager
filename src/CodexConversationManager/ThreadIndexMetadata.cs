@@ -2,6 +2,8 @@ namespace CodexConversationManager;
 
 internal sealed class ThreadIndexMetadata
 {
+	public string HistoryBaseRolloutId { get; set; }
+
 	public string Id { get; set; }
 
 	public string RolloutPath { get; set; }

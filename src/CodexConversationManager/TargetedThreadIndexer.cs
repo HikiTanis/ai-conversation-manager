@@ -292,7 +292,7 @@ internal static class TargetedThreadIndexer
 		DesktopProjectRegistrationResult desktop;
 		try
 		{
-			desktop = CodexDesktopProjectRegistry.RegisterImportedThreads(codexHome, list);
+			desktop = CodexDesktopProjectRegistry.RegisterImportedThreads(codexHome, list, result.NativeProjectsByRoot);
 		}
 		catch (Exception ex)
 		{
@@ -306,10 +306,12 @@ internal static class TargetedThreadIndexer
 			}
 			throw new InvalidOperationException("桌面项目归属登记失败，Codex 索引已恢复到导入前状态。", ex);
 		}
-		result.DesktopStateFound = desktop.StateFileFound;
+		bool nativeVerified = result.NativeProjectsByRoot.Count > 0;
+		result.DesktopStateFound = desktop.StateFileFound || nativeVerified;
 		result.DesktopAssignmentExpectedCount = desktop.ExpectedThreadCount;
-		result.DesktopAssignmentVerifiedCount = desktop.VerifiedThreadCount;
-		result.DesktopProjectCount = desktop.RegisteredProjectCount;
+		result.DesktopAssignmentVerifiedCount = nativeVerified && !desktop.StateFileFound
+			? desktop.ExpectedThreadCount : desktop.VerifiedThreadCount;
+		result.DesktopProjectCount = nativeVerified ? result.NativeProjectsByRoot.Values.Distinct().Count() : desktop.RegisteredProjectCount;
 		result.DesktopStateBackupPath = desktop.BackupPath;
 		return result;
 	}
@@ -478,6 +480,8 @@ internal static class TargetedThreadIndexer
 		string fullPath = Path.GetFullPath(path);
 		ThreadIndexMetadata threadIndexMetadata = new ThreadIndexMetadata();
 		threadIndexMetadata.Id = text2;
+		if (dictionary.TryGetValue("history_base", out var historyBase) && historyBase is Dictionary<string, object> reference)
+			threadIndexMetadata.HistoryBaseRolloutId = Value(reference, "thread_id");
 		threadIndexMetadata.RolloutPath = TextHelpers.ToCodexIndexPath(fullPath);
 		threadIndexMetadata.CreatedAtSeconds = EpochMilliseconds(dateTime) / 1000;
 		threadIndexMetadata.UpdatedAtSeconds = EpochMilliseconds(dateTime3) / 1000;

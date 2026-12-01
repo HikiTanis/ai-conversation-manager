@@ -10,7 +10,7 @@ using System.Threading;
 
 namespace CodexConversationManager;
 
-internal static class WinSqliteMaintenance
+internal static partial class WinSqliteMaintenance
 {
 	private const int SQLITE_OK = 0;
 
@@ -130,6 +130,7 @@ internal static class WinSqliteMaintenance
 			}
 			int num2 = 0;
 			int num3 = 0;
+			Dictionary<string, string> nativeProjects;
 			bool flag = false;
 			try
 			{
@@ -161,6 +162,7 @@ internal static class WinSqliteMaintenance
 						Execute(db, "insert into thread_spawn_edges(parent_thread_id,child_thread_id,status) values(" + SqlText(item.ParentThreadId) + "," + SqlText(item.Id) + ",'open') on conflict(child_thread_id) do update set parent_thread_id=excluded.parent_thread_id,status=excluded.status;");
 					}
 				}
+				nativeProjects = RegisterNativeProjects(db, codexHome, hashSet, list);
 				string b = ReadBackfillSnapshot(db);
 				if (!string.Equals(text6, b, StringComparison.Ordinal))
 				{
@@ -220,6 +222,7 @@ internal static class WinSqliteMaintenance
 			targetedIndexResult.UpdatedCount = num3;
 			targetedIndexResult.IndexedCount = list.Count;
 			targetedIndexResult.VisibilityVerifiedCount = list.Count;
+			targetedIndexResult.NativeProjectsByRoot = nativeProjects;
 			return targetedIndexResult;
 		}
 		finally
@@ -383,15 +386,22 @@ internal static class WinSqliteMaintenance
 				return result;
 			}
 			string idList = string.Join(",", ids.Select(SqlText).ToArray());
-			string predicate = "thread_id in (" + idList + ")";
+			string dataVersion = Scalar(db, "pragma data_version");
+			string selectedIds = "thread_id in (" + idList + ")";
+			string predicate = "host_id='local' and " + selectedIds;
+			bool hasTimeline = TableExists(db, "thread_timeline_ledger");
+			string otherHosts = "select thread_id from local_thread_catalog where host_id<>'local' and " + selectedIds;
+			if (hasTimeline)
+				otherHosts += " union select thread_id from thread_timeline_ledger where host_id<>'local' and " + selectedIds;
+			string sharedIds = Scalar(db, "select group_concat(distinct thread_id) from (" + otherHosts + ")");
+			result.OtherHostThreadIds.UnionWith((sharedIds ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
 			int existingCatalogEntries = ScalarInt(db, "select count(*) from local_thread_catalog where " + predicate);
-			int existingTimelineEntries = TableExists(db, "thread_timeline_ledger") ? ScalarInt(db, "select count(*) from thread_timeline_ledger where " + predicate) : 0;
+			int existingTimelineEntries = hasTimeline ? ScalarInt(db, "select count(*) from thread_timeline_ledger where " + predicate) : 0;
 			if (existingCatalogEntries == 0 && existingTimelineEntries == 0)
 			{
 				return result;
 			}
 			CodexDesktopProjectRegistry.EnsureImportCanWrite(codexHome);
-			string dataVersion = Scalar(db, "pragma data_version");
 			bool hasCatalogMetadata = TableExists(db, "local_thread_catalog_metadata") && ScalarInt(db, "select count(*) from local_thread_catalog_metadata where id=1") == 1;
 			string catalogRevision = hasCatalogMetadata ? Scalar(db, "select cast(catalog_revision as text) from local_thread_catalog_metadata where id=1") : "absent";
 			string backupPath = CreateConsistentBackup(db, result.DatabasePath, codexHome);
@@ -499,7 +509,7 @@ internal static class WinSqliteMaintenance
 			{
 				return 0;
 			}
-			return ScalarInt(db, "select count(*) from local_thread_catalog where thread_id in (" + string.Join(",", ids.Select(SqlText).ToArray()) + ")");
+			return ScalarInt(db, "select count(*) from local_thread_catalog where host_id='local' and thread_id in (" + string.Join(",", ids.Select(SqlText).ToArray()) + ")");
 		}
 		finally
 		{
@@ -538,7 +548,7 @@ internal static class WinSqliteMaintenance
 		}
 	}
 
-	public static void AddDesktopCatalogTestThread(string codexHome, string threadId, string title, string cwd)
+	public static void AddDesktopCatalogTestThread(string codexHome, string threadId, string title, string cwd, string hostId = "local")
 	{
 		CreateDesktopCatalogTestDatabase(codexHome);
 		string databasePath = FindDesktopCatalogDatabase(codexHome);
@@ -549,8 +559,8 @@ internal static class WinSqliteMaintenance
 			{
 				throw new InvalidDataException(Error(db));
 			}
-			Execute(db, "insert or replace into local_thread_catalog(host_id,thread_id,display_title,source_created_at,source_updated_at,cwd,source_kind,source_detail,model_provider,git_branch,observation_sequence,missing_candidate,thread_source,source_recency_at,pending_observed_title) values('local'," + SqlText(threadId) + "," + SqlText(title) + ",1,2," + SqlText(cwd) + ",'cli',null,'openai',null,1,0,null,2,0);");
-			Execute(db, "insert or replace into thread_timeline_ledger(host_id,thread_id,sequence,record_id,payload_json) values('local'," + SqlText(threadId) + ",1," + SqlText("test-" + threadId) + ",'{}');");
+			Execute(db, "insert or replace into local_thread_catalog(host_id,thread_id,display_title,source_created_at,source_updated_at,cwd,source_kind,source_detail,model_provider,git_branch,observation_sequence,missing_candidate,thread_source,source_recency_at,pending_observed_title) values(" + SqlText(hostId) + "," + SqlText(threadId) + "," + SqlText(title) + ",1,2," + SqlText(cwd) + ",'cli',null,'openai',null,1,0,null,2,0);");
+			Execute(db, "insert or replace into thread_timeline_ledger(host_id,thread_id,sequence,record_id,payload_json) values(" + SqlText(hostId) + "," + SqlText(threadId) + ",1," + SqlText("test-" + threadId) + ",'{}');");
 		}
 		finally
 		{

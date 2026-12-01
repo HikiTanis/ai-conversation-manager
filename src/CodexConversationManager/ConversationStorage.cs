@@ -481,6 +481,8 @@ internal static class ConversationStorage
 		string home = CodexCatalog.ResolveCodexHome();
 		var parents = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 		var paths = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+		var removedRollouts = new HashSet<Guid>();
+		var retainedBases = new HashSet<Guid>();
         var historyModes = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 		Action<string, string> addParent = (id, parentId) => {
 			if (string.IsNullOrWhiteSpace(parentId)) return;
@@ -490,6 +492,15 @@ internal static class ConversationStorage
 		foreach (string file in RolloutStorage.EnumerateStrict(home))
 		{
 			var metadata = TargetedThreadIndexer.ReadIdentityMetadata(file);
+			if (sessions.ContainsKey(metadata.Id))
+			{
+				if (CodexRolloutHistory.TryGetFileIds(file, out _, out var rolloutId))
+					removedRollouts.Add(rolloutId);
+			}
+			else if (Guid.TryParse(metadata.HistoryBaseRolloutId, out var baseId))
+			{
+				retainedBases.Add(baseId);
+			}
 			if (!paths.TryGetValue(metadata.Id, out var fragments)) {
                 paths[metadata.Id] = fragments = new List<string>();
                 historyModes[metadata.Id] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -505,6 +516,10 @@ internal static class ConversationStorage
 		bool changed;
 		do { changed = false; foreach (var pair in parents) if (pair.Value.Any(closure.Contains)) changed |= closure.Add(pair.Key); } while (changed);
 		if (!closure.SetEquals(sessions.Keys)) throw new IOException("原生会话关联范围与预览不一致，未执行删除；请刷新并保留未识别记录。");
+		if (removedRollouts.Overlaps(retainedBases))
+			throw new IOException(UiLanguage.IsEnglish
+				? "Another conversation still uses part of the selected history. Deletion would make that conversation incomplete."
+				: "其他对话仍在使用这段历史。删除会导致它们的内容不完整，已停止。");
 		foreach (var item in sessions.Values)
 		{
 			if (!paths.TryGetValue(item.ThreadId, out var actual) ||
@@ -816,8 +831,10 @@ internal static class ConversationStorage
 		CodexDesktopProjectRegistry.EnsureImportCanWrite(codexHome);
 		indexRemoval = WinSqliteMaintenance.RemoveThreads(codexHome, ids);
 		catalogRemoval = WinSqliteMaintenance.RemoveDesktopCatalogThreads(codexHome, ids);
-		desktopRemoval = CodexDesktopProjectRegistry.RemoveThreads(codexHome, ids);
-		CodexDesktopTaskCache.InvalidateThreads(codexHome, ids);
+		var sharedIds = catalogRemoval.OtherHostThreadIds;
+		desktopRemoval = CodexDesktopProjectRegistry.RemoveThreads(codexHome, ids.Where(id => !sharedIds.Contains(id)));
+		if (sharedIds.Count == 0)
+			CodexDesktopTaskCache.InvalidateThreads(codexHome, ids);
 	}
 
 	private sealed class DeletionTarget

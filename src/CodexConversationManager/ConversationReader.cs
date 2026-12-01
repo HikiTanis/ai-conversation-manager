@@ -16,6 +16,7 @@ internal static class ConversationReader
 		{
 			throw new ArgumentNullException("session");
 		}
+		session.EnsureHistorySelected();
 		string text = CodexCatalog.ResolveSessionPath(session);
 		if (string.IsNullOrWhiteSpace(text) || !File.Exists(text))
 		{
@@ -26,34 +27,33 @@ internal static class ConversationReader
 		conversationReadResult.SessionPath = text;
 		ConversationReadResult conversationReadResult2 = conversationReadResult;
 		JavaScriptSerializer javaScriptSerializer = JsonSerialization.NewSerializer();
-		using (Stream stream = RolloutStorage.OpenRead(text))
+		var history = CodexRolloutHistory.Resolve(CodexCatalog.ResolveCodexHome(), text, session.ThreadId);
+		foreach (var entry in history.ReadLines())
 		{
-			foreach (Utf8LineRecord line in ReadUtf8Lines(stream))
+			Utf8LineRecord line = entry.Line;
+			if (string.IsNullOrWhiteSpace(line.Text))
 			{
-				if (string.IsNullOrWhiteSpace(line.Text))
+				continue;
+			}
+			try
+			{
+				bool isUser;
+				string displayTime;
+				string messageText;
+				if (!TryReadDisplayMessage(javaScriptSerializer, line.Text, out isUser, out displayTime, out messageText))
 				{
 					continue;
 				}
-				try
-				{
-					bool isUser;
-					string displayTime;
-					string messageText;
-					if (!TryReadDisplayMessage(javaScriptSerializer, line.Text, out isUser, out displayTime, out messageText))
-					{
-						continue;
-					}
-					ConversationMessage conversationMessage = new ConversationMessage();
-					conversationMessage.RoleLabel = (isUser ? UiLanguage.T("你") : "Codex");
-					conversationMessage.DisplayTime = displayTime;
-					conversationMessage.IsUser = isUser;
-					if (RolloutStorage.IsCompressed(text)) conversationMessage.Text = messageText;
-					else conversationMessage.SetDeferredText(text, line.Offset, line.ByteLength);
-					conversationReadResult2.Messages.Add(conversationMessage);
-				}
-				catch
-				{
-				}
+				ConversationMessage conversationMessage = new ConversationMessage();
+				conversationMessage.RoleLabel = (isUser ? UiLanguage.T("你") : "Codex");
+				conversationMessage.DisplayTime = displayTime;
+				conversationMessage.IsUser = isUser;
+				if (RolloutStorage.IsCompressed(entry.Path)) conversationMessage.Text = messageText;
+				else conversationMessage.SetDeferredText(entry.Path, line.Offset, line.ByteLength);
+				conversationReadResult2.Messages.Add(conversationMessage);
+			}
+			catch
+			{
 			}
 		}
 		if (conversationReadResult2.Messages.Count == 0)
@@ -136,8 +136,9 @@ internal static class ConversationReader
 		return true;
 	}
 
-	private static IEnumerable<Utf8LineRecord> ReadUtf8Lines(Stream stream)
+	internal static IEnumerable<Utf8LineRecord> ReadUtf8Lines(Stream stream, bool strictUtf8 = false)
 	{
+		Encoding encoding = strictUtf8 ? new UTF8Encoding(false, true) : Encoding.UTF8;
 		byte[] readBuffer = new byte[65536];
 		using (MemoryStream lineBuffer = new MemoryStream())
 		{
@@ -163,7 +164,7 @@ internal static class ConversationReader
 						throw new InvalidDataException("Conversation line is too large to preview.");
 					}
 					int lineLength = (int)lineBuffer.Length;
-					yield return new Utf8LineRecord(lineOffset, lineLength, DecodeUtf8Line(lineBuffer.GetBuffer(), lineLength));
+					yield return new Utf8LineRecord(lineOffset, lineLength, DecodeUtf8Line(lineBuffer.GetBuffer(), lineLength, encoding));
 					lineBuffer.SetLength(0L);
 					lineBuffer.Position = 0L;
 					lineOffset = blockOffset + index + 1L;
@@ -181,14 +182,14 @@ internal static class ConversationReader
 					throw new InvalidDataException("Conversation line is too large to preview.");
 				}
 				int lineLength = (int)lineBuffer.Length;
-				yield return new Utf8LineRecord(lineOffset, lineLength, DecodeUtf8Line(lineBuffer.GetBuffer(), lineLength));
+				yield return new Utf8LineRecord(lineOffset, lineLength, DecodeUtf8Line(lineBuffer.GetBuffer(), lineLength, encoding), false);
 			}
 		}
 	}
 
-	private static string DecodeUtf8Line(byte[] buffer, int length)
+	private static string DecodeUtf8Line(byte[] buffer, int length, Encoding encoding = null)
 	{
-		string value = Encoding.UTF8.GetString(buffer, 0, length).TrimEnd('\r');
+		string value = (encoding ?? Encoding.UTF8).GetString(buffer, 0, length).TrimEnd('\r');
 		if (value.Length > 0 && value[0] == '\uFEFF')
 		{
 			value = value.Substring(1);
@@ -196,18 +197,20 @@ internal static class ConversationReader
 		return value;
 	}
 
-	private sealed class Utf8LineRecord
+	internal sealed class Utf8LineRecord
 	{
-		public Utf8LineRecord(long offset, int byteLength, string text)
+		public Utf8LineRecord(long offset, int byteLength, string text, bool terminated = true)
 		{
 			Offset = offset;
 			ByteLength = byteLength;
 			Text = text;
+			EndOffset = checked(offset + byteLength + (terminated ? 1L : 0L));
 		}
 
 		public long Offset { get; }
 
 		public int ByteLength { get; }
+		public long EndOffset { get; }
 
 		public string Text { get; }
 	}

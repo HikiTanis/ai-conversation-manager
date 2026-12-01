@@ -43,7 +43,7 @@ internal static class WinSqliteReader
 	[DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
 	private static extern IntPtr sqlite3_errmsg(IntPtr db);
 
-	public static List<DbThread> ReadThreads(string databasePath)
+	public static List<DbThread> ReadThreads(string databasePath, Guid? onlyId = null)
 	{
 		IntPtr db = IntPtr.Zero;
 		IntPtr statement = IntPtr.Zero;
@@ -78,7 +78,7 @@ internal static class WinSqliteReader
 				UpdatedAtMilliseconds(threadColumns, "t"),
 				ParentThreadId(threadColumns, edgeColumns),
 				HistoryMode(threadColumns, "t")
-			}) + " from [threads] t";
+			}) + " from [threads] t" + (onlyId.HasValue ? " where t.id='" + onlyId.Value.ToString("D") + "'" : "");
 			if (sqlite3_prepare_v2(db, Utf8(sql), -1, out statement, IntPtr.Zero) != SQLITE_OK)
 			{
 				throw new InvalidDataException("无法读取 Codex threads：" + Error(db));

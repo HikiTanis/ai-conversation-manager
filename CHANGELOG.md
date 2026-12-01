@@ -2,6 +2,11 @@
 
 All notable changes are documented here. The project follows semantic versioning for public releases.
 
+## [2.1.2] - 2026-12-01
+
+- 完整预览与备份分页对话及分叉引用的历史，保护其他对话仍在引用的文件。
+- 导入和恢复识别 Codex 原生项目归属，侧栏和时间线清理限定到本地主机。
+
 ## [2.1.1] - 2026-11-05
 
 - 修复新版 Codex 桌面端使用 sqlite/codex.db 时，删除会话后侧栏条目残留的问题。优先处理正式版目录，旧环境继续兼容 codex-dev.db。

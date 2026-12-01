@@ -48,7 +48,7 @@ internal static class CodexDesktopProjectRegistry
 		}
 	}
 
-	public static DesktopProjectRegistrationResult RegisterImportedThreads(string codexHome, IEnumerable<ThreadIndexMetadata> threads)
+	public static DesktopProjectRegistrationResult RegisterImportedThreads(string codexHome, IEnumerable<ThreadIndexMetadata> threads, IDictionary<string, string> nativeProjectsByRoot)
 	{
 		if (TestOverride != null)
 		{
@@ -90,7 +90,9 @@ internal static class CodexDesktopProjectRegistry
 			{
 				throw new InvalidDataException("无法登记 Codex 桌面项目归属：任务缺少项目路径。" + first.Id);
 			}
-			string projectId = FindOrCreateProject(localProjects, projectOrder, savedRoots, targetPath, now);
+			string nativeId = null;
+			nativeProjectsByRoot?.TryGetValue(cwdGroup.Key, out nativeId);
+			string projectId = FindOrCreateProject(localProjects, projectOrder, savedRoots, targetPath, now, nativeId);
 			registeredProjects.Add(projectId);
 			foreach (ThreadIndexMetadata thread in cwdGroup)
 			{
@@ -221,7 +223,7 @@ internal static class CodexDesktopProjectRegistry
 		return string.Equals(TextHelpers.CanonicalPath(codexHome), TextHelpers.CanonicalPath(Path.Combine(profile, ".codex")), StringComparison.OrdinalIgnoreCase);
 	}
 
-	private static bool IsDesktopMainThread(ThreadIndexMetadata thread)
+	internal static bool IsDesktopMainThread(ThreadIndexMetadata thread)
 	{
 		if (thread == null || thread.Archived || string.IsNullOrWhiteSpace(thread.Id) || string.IsNullOrWhiteSpace(thread.Cwd) || !string.IsNullOrWhiteSpace(thread.ParentThreadId))
 		{
@@ -391,7 +393,7 @@ internal static class CodexDesktopProjectRegistry
 		return list;
 	}
 
-	private static string FindOrCreateProject(Dictionary<string, object> localProjects, List<object> projectOrder, List<object> savedRoots, string targetPath, long now)
+	private static string FindOrCreateProject(Dictionary<string, object> localProjects, List<object> projectOrder, List<object> savedRoots, string targetPath, long now, string nativeId)
 	{
 		foreach (KeyValuePair<string, object> pair in localProjects)
 		{
@@ -411,7 +413,9 @@ internal static class CodexDesktopProjectRegistry
 				return pair.Key;
 			}
 		}
-		string projectId = Guid.NewGuid().ToString();
+		string projectId = nativeId ?? Guid.NewGuid().ToString();
+		if (localProjects.ContainsKey(projectId))
+			throw new InvalidDataException("原生项目 ID 已被另一个旧版项目使用，已停止登记：" + targetPath);
 		string name = Path.GetFileName(targetPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 		if (string.IsNullOrWhiteSpace(name))
 		{
@@ -541,7 +545,7 @@ internal static class CodexDesktopProjectRegistry
 		stream.Flush(flushToDisk: true);
 	}
 
-	private static string DisplayPath(string path)
+	internal static string DisplayPath(string path)
 	{
 		string stripped = TextHelpers.StripExtendedPrefix(path);
 		if (string.IsNullOrWhiteSpace(stripped))
