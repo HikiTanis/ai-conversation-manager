@@ -6,6 +6,7 @@ const { createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath, pathToFileURL } = require('node:url');
+const {physicalPath, samePath, containsPath} = require('./paths.cjs');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -23,10 +24,10 @@ function regular(file) {
 }
 
 function safeDirectory(dir) {
+  physicalPath(dir);
   const info = stat(dir);
   if (!info) return false;
-  if (!info.isDirectory() || path.relative(dir, fs.realpathSync.native(dir)) !== '')
-    throw new Error('Linked or invalid directory: ' + dir);
+  if (!info.isDirectory()) throw new Error('Invalid directory: ' + dir);
   return true;
 }
 
@@ -44,6 +45,7 @@ function fingerprint(info) {
 // read-only. Read checkpointed files as immutable, and replay a live WAL in a
 // private snapshot. Never use immutable mode to ignore a committed WAL.
 function readSummaryDatabase(file, query) {
+  file = physicalPath(file);
   const journal = file + '-journal', wal = file + '-wal';
   const stamps = () => [file, wal, journal].map(p => fingerprint(regular(p))).join('|');
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -52,7 +54,7 @@ function readSummaryDatabase(file, query) {
     try {
       const hasJournal=!!regular(journal)?.size, hasWal=!!regular(wal)?.size;
       if (hasJournal || hasWal) {
-        temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-index-'));
+        temporary = fs.mkdtempSync(path.join(physicalPath(os.tmpdir()), 'antigravity-index-'));
         const copy = path.join(temporary, 'summaries.db');
         fs.copyFileSync(file, copy);
         if (hasWal) fs.copyFileSync(wal, copy + '-wal');
@@ -107,16 +109,13 @@ function localPath(uri) {
   } catch { return ''; }
 }
 
-function overlap(a, b) {
-  const rel = path.relative(a, b);
-  return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
-}
-
 function eligibleRoot(dir, home) {
-  if (!dir || path.parse(dir).root === dir || overlap(dir, home) || overlap(home, dir)) return false;
-  if ([os.homedir(), process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
-      .some(protectedPath => protectedPath && !path.relative(dir, protectedPath))) return false;
-  try { return safeDirectory(dir); } catch { return false; }
+  try {
+    if (!dir || !safeDirectory(dir) || path.parse(dir).root === path.resolve(dir) ||
+        containsPath(dir, home) || containsPath(home, dir)) return false;
+    return ![os.homedir(), process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
+      .some(protectedPath => protectedPath && samePath(dir, protectedPath));
+  } catch { return false; }
 }
 
 function workspace(row) {
@@ -176,7 +175,11 @@ function catalog(home, lang) {
     const roots = [...project.roots];
     project.workspaceRoots = [...new Set(roots.map(uri => localPath(uri) || uri))];
     const localRoots = roots.map(localPath);
-    const singleRoot = localRoots.length > 0 && localRoots.every(dir => dir && !path.relative(localRoots[0],dir));
+    const singleRoot = localRoots.length > 0 && localRoots.every(dir => {
+      if (!dir || !localRoots[0]) return false;
+      if (dir === localRoots[0]) return true;
+      try { return samePath(localRoots[0],dir); } catch { return false; }
+    });
     project.path = singleRoot ? localRoots[0] : '';
     project.title = project.path ? path.basename(project.path) || project.path : project.workspaceRoots.join(' · ') ||
       (project.id.startsWith('workspace:') ? tr(lang, 'Unassigned', '未分配项目') : project.id);
@@ -333,7 +336,7 @@ function previewIdentity(request, home) {
   if (!uuid.test(request.id) || !safeDirectory(path.join(home,'conversations'))) throw new Error('Conversation is missing.');
   const base = path.join(home,'conversations',request.id);
   const file = regular(base + '.db') ? base + '.db' : base + '.pb';
-  if (!regular(file) || (request.sessionPath && path.relative(file,request.sessionPath))) throw new Error('Conversation is missing or changed.');
+  if (!regular(file) || (request.sessionPath && !samePath(file,request.sessionPath))) throw new Error('Conversation is missing or changed.');
   const summary = path.join(home,'conversation_summaries.db');
   const logs = path.join(home,'brain',request.id,'.system_generated','logs');
   const stamp = file => {
@@ -377,7 +380,7 @@ async function read(request) {
   if (request.action === 'storage') return storage(project, lang);
   if (request.action !== 'preview') throw new Error('Unsupported Antigravity read.');
   const session = project.sessions.find(s => s.id === request.id);
-  if (!session || (request.sessionPath && path.relative(session.path, request.sessionPath) !== ''))
+  if (!session || (request.sessionPath && !samePath(session.path, request.sessionPath)))
     throw new Error(tr(lang,'Conversation changed. Refresh the list.','会话已变更，请刷新列表。'));
   return preview(home, session, result.steps.get(session.id), request.offset ?? 0, lang);
 }

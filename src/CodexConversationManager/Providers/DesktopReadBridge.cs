@@ -56,9 +56,11 @@ internal static class DesktopReadBridge
                 home = antigravity ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity")
                     : BackendContext.IsDsh ? DshService.Home : CodexCatalog.ResolveCodexHome();
             if (!Path.IsPathRooted(home)) throw new InvalidDataException("Data folder must be an absolute path.");
-            home = Path.GetFullPath(home);
+            home = antigravity ? AntigravityPaths.Resolve(home) : Path.GetFullPath(home);
             if (!Directory.Exists(home)) throw new DirectoryNotFoundException("Data folder does not exist: " + home);
             request.home = home;
+            if (antigravity && !string.IsNullOrWhiteSpace(request.sessionPath))
+                request.sessionPath = AntigravityPaths.Resolve(request.sessionPath);
             if (BackendContext.IsDsh) DshService.Home = home;
             else if (!antigravity) Environment.SetEnvironmentVariable("CODEX_HOME", home);
             if (operations) {

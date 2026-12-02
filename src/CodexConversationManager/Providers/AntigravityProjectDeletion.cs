@@ -28,7 +28,7 @@ internal static class AntigravityProjectDeletion
             throw new IOException(L("项目索引不完整，无法核实目录归属。", "The project index is incomplete. Folder ownership could not be verified."));
         return catalog;
     }
-    static bool Overlap(string a, string b) => TextHelpers.IsWithin(a, b) || TextHelpers.IsWithin(b, a);
+    static bool Overlap(string a, string b) => AntigravityPaths.Overlap(a,b);
     static void RejectLinks(string directory)
     {
         for (var dir = new DirectoryInfo(directory); dir != null; dir = dir.Parent)
@@ -40,7 +40,7 @@ internal static class AntigravityProjectDeletion
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || path.StartsWith(@"\\"))
             throw new IOException(L("请选择已有的本地项目目录。", "Select an existing local project folder."));
-        var folder = ConversationStorage.ValidateProjectPath(path);
+        var folder = ConversationStorage.ValidateProjectPath(AntigravityPaths.Resolve(path));
         var protectedRoots = new[] { home,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Antigravity"),

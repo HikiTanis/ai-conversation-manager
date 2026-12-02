@@ -42,7 +42,8 @@ if ($PackagePath) {
         $required = @('conversation-manager-desktop.exe','Start.cmd','README.txt','LICENSE.txt',
             'engine/CodexConversationManager.exe','engine/CodexConversationManager.exe.config',
             'engine/backend.cjs','engine/packages.cjs','engine/antigravity/backend.cjs','engine/antigravity/packages.cjs',
-            'engine/antigravity/operations.cjs','engine/antigravity/index-store.cjs','engine/antigravity/merge.cjs','engine/ZstdSharp.dll',
+            'engine/antigravity/operations.cjs','engine/antigravity/index-store.cjs','engine/antigravity/merge.cjs',
+            'engine/antigravity/paths.cjs','engine/ZstdSharp.dll',
             'engine/System.Memory.dll','engine/System.Buffers.dll','engine/System.Numerics.Vectors.dll',
             'engine/System.Runtime.CompilerServices.Unsafe.dll','engine/System.Threading.Tasks.Extensions.dll',
             'engine/THIRD-PARTY-NOTICES.txt','engine/runtime/node.exe','engine/runtime/LICENSE-node.txt')

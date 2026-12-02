@@ -2,27 +2,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { list, readSummaryDatabase } = require('./backend.cjs');
+const { list, resolveHome, readSummaryDatabase } = require('./backend.cjs');
 const { captureIndex, importSessions, snapshotSession, sessionPaths, ensureOffline } = require('./operations.cjs');
 const { isContainedHistory, isContainedIndex } = require('./merge.cjs');
-const { validateImportIndex, checkScopedHub, tables } = require('./index-store.cjs');
+const { checked, validateImportIndex, checkScopedHub, tables } = require('./index-store.cjs');
+const {physicalPath, containsPath} = require('./paths.cjs');
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 function fail(message) { throw new Error(message); }
-function checked(root, relative) {
-  const parts = relative.replace(/\\/g, '/').split('/');
-  if (!parts.length || parts.some(p => !p || p === '.' || p === '..' || /[:\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(p)))
-    fail('Invalid relative package path.');
-  let file = root;
-  if (path.relative(root, fs.realpathSync.native(root))) fail('Linked data root.');
-  for (const part of parts) {
-    file = path.join(file, part);
-    if (fs.lstatSync(file, {throwIfNoEntry:false})?.isSymbolicLink()) fail('Linked path: ' + file);
-  }
-  return file;
-}
 function digest(file) {
   const h = crypto.createHash('sha256'), buf = Buffer.allocUnsafe(128 * 1024);
   const fd = fs.openSync(file,'r');
@@ -224,7 +213,12 @@ async function plan(r) {
   return {add,skipped:existing.length,count:add.length,token:signature([manifest,existing,add.map(s => s.expected || null)]),updated:add.filter(s => s.expected).length};
 }
 async function execute(r) {
-  if (r.action === 'offline') { await ensureOffline(r.home); return {}; }
+  const home = resolveHome(r.home);
+  if (r.action === 'offline') { await ensureOffline(home); return {}; }
+  const staging = physicalPath(r.staging);
+  if (!fs.lstatSync(staging).isDirectory() || containsPath(home,staging) || containsPath(staging,home))
+    fail('Invalid package staging directory.');
+  r = {...r, home, staging};
   if (r.action === 'export') return exportNative(r);
   if (!['inspect','apply'].includes(r.action)) fail('Unsupported package operation.');
   if (r.action === 'apply') await ensureOffline(r.home);

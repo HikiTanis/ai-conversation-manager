@@ -62,6 +62,51 @@ function snapshot(folder) {
   return result;
 }
 
+test('Antigravity canonicalizes short data paths before read, overlap checks and operation locking', {skip:process.platform!=='win32'}, t => {
+  const fsRoots = [path.resolve(__dirname,'../../artifacts'), require('node:os').tmpdir()];
+  for (const root of fsRoots) {
+    if (!fs.existsSync(root)) continue;
+    const dir=fs.mkdtempSync(path.join(root,'Antigravity path identity '));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const profile=path.join(dir,'Long profile directory'); initialize(profile);
+    const native=fs.realpathSync.native(profile);
+    // Only the child process working directory varies. The shell expression is constant.
+    const getShort=spawnSync('cmd.exe',['/d','/c','for %I in (.) do @echo %~fsI'],{cwd:native,encoding:'utf8',windowsHide:true});
+    assert.equal(getShort.status,0,getShort.stderr);
+    const alias=getShort.stdout.trim();
+    if (!alias || !path.relative(alias,native)) continue; // Short names can be disabled on this volume.
+    assert.equal(path.relative(native,fs.realpathSync.native(alias)),'');
+    const request=(home,action,extra={})=>{
+      const child=spawnSync(engine,[action==='list'?'--desktop-read':'--desktop-operation'],{
+        input:JSON.stringify({provider:'antigravity',language:'en',home,action,...extra}),
+        encoding:'utf8',windowsHide:true,timeout:30000,env:{...process.env,TEMP:dir,TMP:dir},
+      });
+      assert.ifError(child.error);return JSON.parse(child.stdout);
+    };
+    const catalog=request(alias,'list');assert.equal(catalog.ok,true,catalog.error);
+    assert.equal(path.relative(native,catalog.result.home),'');
+    const output=path.join(alias,'new subfolder','session.agchat');
+    const refused=request(native,'backup',{ids:[randomUUID()],output});
+    assert.equal(refused.ok,false);assert.match(refused.error,/outside the data folder/i);
+    assert.equal(fs.existsSync(path.dirname(output)),false);
+    const lockHash=createHash('sha256').update(native.toUpperCase()).digest('hex').toUpperCase();
+    const locked=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',[
+      '$mutex=[Threading.Mutex]::new($true,$env:AG_TEST_LOCK)',
+      'try { $env:AG_TEST_REQUEST | & $env:AG_TEST_ENGINE --desktop-operation | Out-String } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }',
+    ].join('\n')],{encoding:'utf8',windowsHide:true,timeout:30000,env:{...process.env,
+      AG_TEST_LOCK:'Local\\CcmDesktopOperations-'+lockHash,AG_TEST_ENGINE:engine,
+      AG_TEST_REQUEST:JSON.stringify({provider:'antigravity',language:'en',home:alias,action:'trash'}),
+    }});
+    assert.ifError(locked.error);
+    assert.match(JSON.parse(locked.stdout).error,/Another operation is running/);
+    const junction=path.join(dir,'linked profile');fs.symlinkSync(native,junction,'junction');
+    assert.equal(request(junction,'list').ok,false);
+    assert.equal(request(native,'backup',{ids:[randomUUID()],output:path.join(junction,'file.agchat')}).ok,false);
+    return;
+  }
+  t.skip('No 8.3 alias is available on the test volumes.');
+});
+
 // Rewrite a compressed entry with the ZIP library used by Windows. Paths are passed
 // as data so checkout paths with spaces or shell metacharacters work in CI.
 function alterBackup(backup, relative) {

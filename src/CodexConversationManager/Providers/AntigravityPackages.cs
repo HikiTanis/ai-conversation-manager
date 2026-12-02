@@ -27,10 +27,12 @@ internal static class AntigravityPackages
         string ext = Path.GetExtension(package)?.ToLowerInvariant();
         if (!Path.IsPathRooted(package) || (ext != ".agchat" && ext != ".agproject"))
             throw new InvalidDataException(L("请选择 Antigravity 备份包（.agchat 或 .agproject）。", "Select an Antigravity .agchat or .agproject package."));
+        package = AntigravityPaths.Resolve(package);
         if (r.action == "backup" && (File.Exists(package) || TextHelpers.IsWithin(package, r.home)))
             throw new IOException(L("请在数据目录外选择一个新的备份文件。", "Choose a new backup file outside the data folder."));
         if (r.action == "packageInfo") return Describe(ReadManifest(package), package);
-        string stage = Path.Combine(Path.GetTempPath(), "ccm-antigravity-" + Guid.NewGuid().ToString("N"));
+        string stage = AntigravityPaths.Resolve(Path.Combine(Path.GetTempPath(), "ccm-antigravity-" + Guid.NewGuid().ToString("N")));
+        if (AntigravityPaths.Overlap(stage,r.home)) throw new IOException("Package staging overlaps the Antigravity data folder.");
         Directory.CreateDirectory(stage);
         try
         {
@@ -43,6 +45,9 @@ internal static class AntigravityPackages
                 if (r.includeFiles) for (int i = 0; i < manifest.projects.Count; i++)
                 {
                     var project = manifest.projects[i];
+                    project.source_project = AntigravityPaths.Resolve(project.source_project);
+                    if (AntigravityPaths.Overlap(project.source_project,r.home))
+                        throw new IOException("The project overlaps the Antigravity data folder.");
                     string relative = "project-files/project-" + i + ".zip";
                     project.project_payload = ProjectPayloadService.CreateArchive(project.source_project, Path.Combine(stage, relative), package, null);
                     project.project_payload.archive_file = relative;
@@ -59,12 +64,14 @@ internal static class AntigravityPackages
                 "skip" => ProjectFileConflictMode.SkipExisting, "overwrite" => ProjectFileConflictMode.OverwriteWithBackup,
                 "empty" or null => ProjectFileConflictMode.RequireEmpty, _ => throw new InvalidDataException("Invalid conflict policy.")
             };
-            var targets = r.restoreFiles ? MainWindowController.BuildProjectTargetPaths(m.projects, r.target) : new List<string>();
+            var targets = r.restoreFiles ? MainWindowController.BuildProjectTargetPaths(m.projects, AntigravityPaths.Resolve(r.target)).Select(AntigravityPaths.Resolve).ToList() : new List<string>();
+            if (targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Count)
+                throw new InvalidDataException("Multiple projects resolve to the same destination folder.");
             for (int i = 0; r.restoreFiles && i < m.projects.Count; i++)
             {
                 var payload = m.projects[i].project_payload;
                 if (payload == null) continue;
-                if (TextHelpers.IsWithin(targets[i], r.home) || TextHelpers.IsWithin(r.home, targets[i]))
+                if (AntigravityPaths.Overlap(targets[i], r.home))
                     throw new InvalidDataException("Project files would overlap the Antigravity data folder.");
                 ProjectPayloadService.InspectArchive(ProjectPayloadService.ResolvePayloadArchivePath(stage, payload), payload, targets[i], conflict);
             }
@@ -80,6 +87,8 @@ internal static class AntigravityPackages
                 {
                     var payload = m.projects[i].project_payload;
                     if (payload == null) continue;
+                    if (AntigravityPaths.Overlap(targets[i], r.home))
+                        throw new InvalidDataException("Project files would overlap the Antigravity data folder.");
                     var result = ProjectPayloadService.RestoreArchive(ProjectPayloadService.ResolvePayloadArchivePath(stage, payload), payload, targets[i], conflict);
                     restored.Add(result.TargetPath + (string.IsNullOrEmpty(result.BackupPath) ? "" : " (" + result.BackupPath + ")"));
                 }

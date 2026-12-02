@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {DatabaseSync} = require('node:sqlite');
 const {list, resolveHome, readSummaryDatabase} = require('./backend.cjs');
+const {physicalPath, samePath, containsPath} = require('./paths.cjs');
 const idx = require('./index-store.cjs');
 const {idsOf,checked,sessionPaths,captureIndex,hubFile,nativeDb,tableExists} = idx;
 const base = '.conversation-manager', txn = base + '/transaction', trash = base + '/trash';
@@ -36,8 +37,7 @@ function hashTree(file) {
   const hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
   let bytes = 0, count = 0;
   function walk(p,relative) {
-    const info = fs.lstatSync(p);
-    if (info.isSymbolicLink() || path.relative(p,fs.realpathSync.native(p)) !== '') throw Error('Linked file in Antigravity data.');
+    const info = fs.lstatSync(physicalPath(p,{singleLink:true}));
     hash.update(JSON.stringify([relative,info.isDirectory()?'directory':info.size]));
     if (info.isDirectory()) { for(const child of fs.readdirSync(p).sort()) walk(path.join(p,child),relative+'/'+child); return; }
     if (!info.isFile()) throw Error('Unsupported Antigravity file.');
@@ -182,8 +182,8 @@ function copyVerified(src,dst,expected) {
 }
 function importSessions(home,{sourceRoot,sessions,index}) {
   home=resolveHome(home); ensureOffline(home);
-  if(!path.isAbsolute(sourceRoot) || path.relative(sourceRoot,fs.realpathSync.native(sourceRoot))!=='' ||
-     overlap(home,sourceRoot) || overlap(sourceRoot,home)) throw Error('Invalid extracted package root.');
+  if(!path.isAbsolute(sourceRoot) || !fs.lstatSync(physicalPath(sourceRoot)).isDirectory() ||
+     containsPath(home,sourceRoot) || containsPath(sourceRoot,home)) throw Error('Invalid extracted package root.');
   const ids=idsOf(sessions.map(s=>s.id));
   if(ids.length!==sessions.length) throw Error('Duplicate package conversation.');
   return withLock(home,()=>transact(home,ids,(db,{next,moves,write})=>{
@@ -199,11 +199,11 @@ function importSessions(home,{sourceRoot,sessions,index}) {
       for(const f of files) {
         const brain='brain/'+id, group=f.rel.startsWith(brain+'/')?brain:f.rel;
         if(group!==brain && !['conversations/'+id+'.db','conversations/'+id+'.db-wal','conversations/'+id+'.pb','annotations/'+id+'.pbtxt'].includes(group)) throw Error('Invalid package file ownership.');
-        checked(sourceRoot,f.rel);
-        if(!path.isAbsolute(f.source) || path.relative(checked(sourceRoot,f.rel),f.source)!=='' || !fs.lstatSync(f.source).isFile()) throw Error('Invalid package input path.');
+        const source=checked(sourceRoot,f.rel);
+        if(!path.isAbsolute(f.source) || !samePath(source,f.source) || !fs.lstatSync(source).isFile()) throw Error('Invalid package input path.');
         if(!groups.has(group)) groups.set(group,next());
         const stage=groups.get(group), dst=checked(home,stage+f.rel.slice(group.length));
-        copyVerified(f.source,dst,f.hash);
+        copyVerified(source,dst,f.hash);
       }
       if(!groups.has('conversations/'+id+'.db')) throw Error('Missing native conversation database.');
       for(const [group,stage] of groups) moves.push({from:stage,to:group});
@@ -237,21 +237,20 @@ function descendants(values,edges) {
   let previous; do {previous=ids.size;for(const e of edges) if(ids.has(e.parent)) ids.add(e.id);} while(previous!==ids.size);
   return idsOf([...ids]);
 }
-function overlap(a,b) {
-  const rel=path.relative(a,b);
-  return !rel || (!path.isAbsolute(rel) && rel!=='..' && !rel.startsWith('..'+path.sep));
-}
 function directoryProof(folder) {
   if(!folder || !path.isAbsolute(folder) || folder===path.parse(folder).root) return null;
   try {
-    const s=fs.lstatSync(folder,{bigint:true});
-    if(!s.isDirectory() || s.isSymbolicLink() || path.relative(folder,fs.realpathSync.native(folder)) || !s.ino || !s.birthtimeNs) return null;
+    const s=fs.lstatSync(physicalPath(folder),{bigint:true});
+    if(!s.isDirectory() || !s.ino || !s.birthtimeNs) return null;
     return [s.dev,s.ino,s.birthtimeNs].join('/');
   } catch { return null; }
 }
 function referenced(catalog,folder,omitted) {
   return catalog.projects.some(p=>p.sessions.some(s=>!omitted.includes(s.id)) &&
-    (p.workspaceRoots || [p.path]).some(root=>root && path.isAbsolute(root) && (overlap(folder,root)||overlap(root,folder))));
+    (p.workspaceRoots || [p.path]).some(root=>{
+      if(!root || !path.isAbsolute(root)) return false;
+      try {return containsPath(folder,root) || containsPath(root,folder);} catch {return true;}
+    }));
 }
 function projectProof(catalog,ids) {
   const projects=catalog.projects.filter(p=>p.sessions.some(s=>ids.includes(s.id)));

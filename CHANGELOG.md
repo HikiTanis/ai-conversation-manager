@@ -2,7 +2,11 @@
 
 All notable changes are documented here. The project follows semantic versioning for public releases.
 
-## [2.2.0] - 2026-12-02
+## [2.2.1] - 2026-12-02
+
+- 发布 Antigravity 支持，兼容 Windows 为临时目录或数据目录使用的 8.3 短路径。完整功能与导入限制见 [发布说明](docs/releases/v2.2.1.md)。
+
+## [2.2.0] - 2026-12-02（源码标签）
 
 - 新增 Google Antigravity 2.37.0 桌面数据源，支持会话预览、归档、备份与导入、删除和回收站恢复。
 - `.agchat` 和 `.agproject` 保留原会话 ID 和项目归属。详见 [发布说明](docs/releases/v2.2.0.md)。

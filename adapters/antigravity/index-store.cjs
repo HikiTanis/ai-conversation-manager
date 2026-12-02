@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { readSummaryDatabase } = require('./backend.cjs');
+const {physicalPath} = require('./paths.cjs');
 
 const tables = ['conversation_summaries', 'conversation_parents', 'conversations_fts'];
 const nativeDb = 'conversation_summaries.db', hubFile = 'agyhub_summaries_proto.pb';
@@ -17,18 +18,9 @@ function idsOf(values) {
 // Check every existing component, including directories reached through junctions.
 function checked(home, relative) {
   if (!path.isAbsolute(home)) throw Error('Expected an absolute Antigravity home.');
-  home=path.resolve(home);
   if (!relative || relative.split(/[\\/]/).some(p => !p || p === '.' || p === '..' || /[:\x00-\x1f]/.test(p) || /[. ]$/.test(p) ||
       /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p))) throw Error('Invalid relative path.');
-  const absolute = path.join(home, relative);
-  let current = absolute;
-  while (current !== home) {
-    const info = fs.lstatSync(current, {throwIfNoEntry:false});
-    if (info && (info.isSymbolicLink() || (info.isFile() && info.nlink>1) || (!info.isDirectory() && !info.isFile()) ||
-        path.relative(current, fs.realpathSync.native(current)) !== '')) throw Error('Unsupported linked Antigravity file: ' + current);
-    current = path.dirname(current);
-  }
-  return absolute;
+  return physicalPath(path.join(home,relative), {singleLink:true});
 }
 
 function sessionPaths(home, id) {
@@ -182,7 +174,7 @@ function validateImportIndex(home,snapshot,values) {
     const stat=fs.lstatSync(checked(home,rel),{bigint:true,throwIfNoEntry:false});
     return stat?[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':'):'-';
   }).join('|');
-  const before=stamps(), dir=fs.mkdtempSync(path.join(os.tmpdir(),'ag-inspect-index-'));
+  const before=stamps(), dir=fs.mkdtempSync(path.join(physicalPath(os.tmpdir()),'ag-inspect-index-'));
   let db;
   try {
     for(const rel of relatives) {

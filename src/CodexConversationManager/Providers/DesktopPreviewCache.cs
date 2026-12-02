@@ -111,7 +111,7 @@ internal static class DesktopPreviewCache
     public static object Antigravity(DesktopReadBridge.Request request)
     {
         const string script = "antigravity/backend.cjs";
-        if (TextHelpers.IsWithin(Root, request.home) || TextHelpers.IsWithin(request.home, Root))
+        if (AntigravityPaths.Overlap(Root, request.home))
             throw new IOException("The preview cache overlaps the data folder.");
         var identity = new { action = "previewKey", request.provider, request.id, request.home, request.projectId, request.language, request.sessionPath };
         string key = NodeAdapter.Call<string>(identity,script,"Antigravity");
