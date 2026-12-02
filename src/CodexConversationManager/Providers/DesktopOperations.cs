@@ -154,7 +154,7 @@ internal static class DesktopOperations
                 if (visited.Add(child.ThreadId)) result.Add(child);
         return result;
     }
-    private static void RequireProjectConfirmation(IEnumerable<string> paths, string supplied)
+    internal static void RequireProjectConfirmation(IEnumerable<string> paths, string supplied)
     {
         string expected = string.Join("\n", paths.Select(DeleteOptionsDialog.SafeDirectoryName));
         if (string.IsNullOrWhiteSpace(expected) || !string.Equals(expected, (supplied ?? "").Trim(), StringComparison.OrdinalIgnoreCase))

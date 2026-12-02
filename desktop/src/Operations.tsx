@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Button, Card, Dialog, Input, Select } from "./components/ui";
-import { formatBytes } from "./types";
+import { formatBytes, providerNames } from "./types";
 import type {
   Catalog,
   Gateway,
@@ -78,6 +78,7 @@ export function Operations({
   onFocusSession,
 }: Props) {
   const t = (zh: string, en: string) => (lang === "zh" ? zh : en);
+  const antigravity = provider === "antigravity";
   const [files, setFiles] = useState(false),
     [output, setOutput] = useState("");
   const [projects, setProjects] = useState<string[]>([]);
@@ -90,7 +91,7 @@ export function Operations({
   const [repairBlocked, setRepairBlocked] = useState<
     NonNullable<RepairPlan["blocked"]>
   >([]);
-  const [map, setMap] = useState(true),
+  const [map, setMap] = useState(!antigravity),
     [restoreFiles, setRestoreFiles] = useState(false);
   const [mode, setMode] = useState<"merge" | "copy">("merge"),
     [conflict, setConflict] = useState<"empty" | "skip" | "overwrite">("empty");
@@ -151,13 +152,15 @@ export function Operations({
   const canProcessProject =
     deletingSessions.length > 0 &&
     deletingSessions.every((s) => !s.subagent) &&
-    (!active?.batch ||
+    ((!active?.batch && !antigravity) ||
       (catalog?.projects
-        .filter((p) => p.sessions.some((s) => active.ids.includes(s.id)))
-        .every((p) =>
-          p.sessions
-            .filter((s) => !s.subagent)
-            .every((s) => active.ids.includes(s.id)),
+        .filter((p) => p.sessions.some((s) => active?.ids.includes(s.id)))
+        .every(
+          (p) =>
+            (!antigravity || p.canBackupFiles === true) &&
+            p.sessions
+              .filter((s) => !s.subagent)
+              .every((s) => active?.ids.includes(s.id)),
         ) ??
         false));
   function show() {
@@ -221,6 +224,7 @@ export function Operations({
             "backup",
             "trash",
             "planDelete",
+            "planTrashProject",
             "planRepair",
           ].includes(request.action)
         )
@@ -237,6 +241,7 @@ export function Operations({
           "backup",
           "trash",
           "planDelete",
+          "planTrashProject",
           "planRepair",
         ].includes(request.action)
       )
@@ -302,8 +307,8 @@ export function Operations({
     if (action === "recover") {
       setConfirmation({
         description: t(
-          "退出 DSH 后恢复中断的管理器操作。",
-          "Close DSH, then recover interrupted manager operations.",
+          `退出 ${providerNames[provider]} 后恢复中断的管理器操作。`,
+          `Close ${providerNames[provider]}, then recover interrupted manager operations.`,
         ),
         request: { action: "recover" },
       });
@@ -313,7 +318,7 @@ export function Operations({
         setRepairBlocked(result.blocked || []);
         if (result.diagnostic) {
           setLog(result.diagnostic);
-          return;
+          if (!antigravity || !result.ids.length) return;
         }
         if (
           !result.ids.length &&
@@ -382,22 +387,16 @@ export function Operations({
     if (next.action === "archive" || next.action === "unarchive")
       setConfirmation({
         description: t(
-          `更新所选 ${next.ids.length} 条对话的归档状态。请先退出 DSH。`,
-          `Update archive status for ${next.ids.length} selected conversations. Close DSH first.`,
+          `更新所选 ${next.ids.length} 条对话的归档状态。请先退出 ${providerNames[provider]}。`,
+          `Update archive status for ${next.ids.length} selected conversations. Close ${providerNames[provider]} first.`,
         ),
         request: { action: next.action, ids: next.ids },
       });
   }, [command]);
   async function pick(kind: "output" | "package" | "target") {
     try {
-      const extension =
-        provider === "codex"
-          ? files
-            ? "codexproject"
-            : "codexchat"
-          : files
-            ? "dshproject"
-            : "dshchat";
+      const prefix = antigravity ? "ag" : provider;
+      const extension = prefix + (files ? "project" : "chat");
       const value =
         kind === "output"
           ? await save({
@@ -422,7 +421,7 @@ export function Operations({
                                 "codexpack",
                                 "codexbundle",
                               ]
-                            : ["dshchat", "dshproject"],
+                            : [prefix + "chat", prefix + "project"],
                       },
                     ]
                   : undefined,
@@ -440,10 +439,10 @@ export function Operations({
   }
   const importRequest = {
     package: packagePath,
-    target,
+    target: antigravity && !restoreFiles ? "" : target,
     map,
     restoreFiles,
-    mode,
+    ...(antigravity ? {} : { mode }),
     conflict,
   };
   function prepareImport() {
@@ -451,11 +450,56 @@ export function Operations({
     setTrash(null);
     setError("");
     setLog("");
+    const identityPolicy = antigravity
+      ? t(
+          "保留 Antigravity 对话编号和原项目归属",
+          "Keep Antigravity conversation IDs and original project assignments",
+        )
+      : mode === "copy"
+        ? t("生成独立副本", "Create independent copies")
+        : t("按来源智能合并", "Merge by origin");
     setConfirmation({
-      description: `${packagePath}\n→ ${home}\n${map || restoreFiles ? target : t("保留原项目路径", "Keep original project paths")}\n${mode === "copy" ? t("生成独立副本", "Create independent copies") : t("按来源智能合并", "Merge by origin")}\n${restoreFiles ? t("还原项目文件：", "Restore project files: ") + conflict : t("仅导入对话", "Conversations only")}\n${t("请先退出目标客户端。", "Close the destination client first.")}`,
+      description: `${packagePath}\n→ ${home}\n${map || restoreFiles ? target : t("保留原项目路径", "Keep original project paths")}\n${identityPolicy}\n${restoreFiles ? t("还原项目文件：", "Restore project files: ") + conflict : t("仅导入对话", "Conversations only")}\n${t("请先退出目标客户端。", "Close the destination client first.")}`,
       request: { action: "import", ...importRequest },
     });
     show();
+  }
+  function confirmTrashAction(
+    item: TrashItem,
+    action: "restore" | "purge" | "trashProject",
+  ) {
+    const describe =
+      action === "restore"
+        ? t("恢复到原数据目录。", "Restore to the original data folder.")
+        : action === "purge"
+          ? t(
+              "永久清除此回收站记录，无法恢复。",
+              "Permanently remove this trash entry; it cannot be restored.",
+            )
+          : t(
+              "选择关联项目目录的处理方式。",
+              "Choose how to process the associated project folder.",
+            );
+    setProjectConfirmation("");
+    function confirm(path: string, token?: string) {
+      setConfirmation({
+        description: `${item.title}\n${path}\n${describe}`,
+        paths: [path],
+        request: {
+          action,
+          id: item.id,
+          ...(action === "trashProject"
+            ? { projectMode: "recycle" as const, token }
+            : {}),
+        },
+      });
+    }
+    if (antigravity && action === "trashProject")
+      void run<{ path: string; token: string }>(
+        { action: "planTrashProject", id: item.id },
+        (result) => confirm(result.path, result.token),
+      );
+    else confirm(item.path);
   }
   return (
     <>
@@ -539,78 +583,104 @@ export function Operations({
                     )}
                   </p>
                 )}
-                {summary.projects.length > 1 && (
-                  <p>
-                    {t(
-                      "请选择项目总目录，各项目会还原到独立子目录。",
-                      "Choose a parent folder; each project gets its own subfolder.",
-                    )}
-                  </p>
-                )}
+                {summary.projects.length > 1 &&
+                  (!antigravity || restoreFiles) && (
+                    <p>
+                      {t(
+                        "请选择项目总目录，各项目会还原到独立子目录。",
+                        "Choose a parent folder; each project gets its own subfolder.",
+                      )}
+                    </p>
+                  )}
               </section>
             )}
             <span className="section-label">
               {t("02 · 还原位置", "02 · Destination")}
             </span>
-            <label>
-              <Input
-                type="checkbox"
-                checked={map || restoreFiles}
-                disabled={running || restoreFiles}
-                onChange={(e) => setMap(e.target.checked)}
-              />
-              {t(
-                "映射到新的项目目录（多项目时选择总目录）",
-                "Map project paths (choose a parent folder for multiple projects)",
-              )}
-            </label>
-            <div className="row">
-              <Input
-                aria-label={t("目标项目目录", "Target project folder")}
-                value={target}
-                disabled={running || (!map && !restoreFiles)}
-                onChange={(e) => setTarget(e.target.value)}
-              />
-              <Button
-                disabled={unavailable || (!map && !restoreFiles)}
-                onClick={() => void pick("target")}
-              >
-                {t("选择目录", "Choose folder")}
-              </Button>
-            </div>
+            {!antigravity && (
+              <label>
+                <Input
+                  type="checkbox"
+                  checked={map || restoreFiles}
+                  disabled={running || restoreFiles}
+                  onChange={(e) => setMap(e.target.checked)}
+                />
+                {t(
+                  "映射到新的项目目录（多项目时选择总目录）",
+                  "Map project paths (choose a parent folder for multiple projects)",
+                )}
+              </label>
+            )}
+            {antigravity && (
+              <p className="field-help">
+                {t(
+                  "会话保留原编号和项目归属。目标已包含备份历史且附件和索引兼容时跳过，历史分叉或内容冲突时停止导入。",
+                  "Conversations keep their original IDs and project assignments. An existing conversation is skipped when it contains the backup history and its attachments and index are compatible. Divergent histories or conflicting data stop the import.",
+                )}
+              </p>
+            )}
+            {(!antigravity || restoreFiles) && (
+              <div className="row">
+                <Input
+                  aria-label={
+                    antigravity
+                      ? t("项目文件还原目录", "Project file destination")
+                      : t("目标项目目录", "Target project folder")
+                  }
+                  placeholder={
+                    antigravity
+                      ? t("项目文件还原目录", "Project file destination")
+                      : undefined
+                  }
+                  value={target}
+                  disabled={running || (!map && !restoreFiles)}
+                  onChange={(e) => setTarget(e.target.value)}
+                />
+                <Button
+                  disabled={unavailable || (!map && !restoreFiles)}
+                  onClick={() => void pick("target")}
+                >
+                  {t("选择目录", "Choose folder")}
+                </Button>
+              </div>
+            )}
             <span className="section-label">
               {t("03 · 导入选项", "03 · Import options")}
             </span>
-            <label>
-              {t("对话冲突策略", "Conversation conflicts")}
-              <Select
-                label={t("对话冲突策略", "Conversation conflicts")}
-                disabled={running}
-                value={mode}
-                onValueChange={(value) => setMode(value as typeof mode)}
-                options={[
-                  {
-                    value: "merge",
-                    label: t("智能合并同源历史", "Merge matching history"),
-                  },
-                  {
-                    value: "copy",
-                    label: t("创建独立副本", "Create independent copies"),
-                  },
-                ]}
-              />
-            </label>
-            <p className="field-help">
-              {mode === "merge"
-                ? t(
-                    "按目标项目和原始编号匹配：已有记录合并，首次迁入生成新编号。",
-                    "Match by target project and original ID: merge existing history; create a new ID on first import.",
-                  )
-                : t(
-                    "每次生成独立编号并重写父子关系，两份对话互不共用文件。",
-                    "Generate independent IDs and rewrite parent relationships; copies do not share files.",
-                  )}
-            </p>
+            {!antigravity && (
+              <>
+                <label>
+                  {t("对话冲突策略", "Conversation conflicts")}
+                  <Select
+                    label={t("对话冲突策略", "Conversation conflicts")}
+                    disabled={running}
+                    value={mode}
+                    onValueChange={(value) => setMode(value as typeof mode)}
+                    options={[
+                      {
+                        value: "merge",
+                        label: t("智能合并同源历史", "Merge matching history"),
+                      },
+                      {
+                        value: "copy",
+                        label: t("创建独立副本", "Create independent copies"),
+                      },
+                    ]}
+                  />
+                </label>
+                <p className="field-help">
+                  {mode === "merge"
+                    ? t(
+                        "按目标项目和原始编号匹配：已有记录合并，首次迁入生成新编号。",
+                        "Match by target project and original ID: merge existing history; create a new ID on first import.",
+                      )
+                    : t(
+                        "每次生成独立编号并重写父子关系，两份对话互不共用文件。",
+                        "Generate independent IDs and rewrite parent relationships; copies do not share files.",
+                      )}
+                </p>
+              </>
+            )}
             <label>
               <Input
                 type="checkbox"
@@ -972,10 +1042,15 @@ export function Operations({
             </label>
             {!canProcessProject && (
               <p className="field-help">
-                {t(
-                  "项目目录处理仅供主对话使用；批量操作必须选齐该项目的全部主对话。",
-                  "Project folders can only be processed from main conversations; batch actions require all main conversations in the project.",
-                )}
+                {antigravity
+                  ? t(
+                      "处理项目目录需要选中同一本地目录的所有主对话。",
+                      "Select all main conversations that use this local project folder to process it.",
+                    )
+                  : t(
+                      "项目目录处理仅供主对话使用；批量操作必须选齐该项目的全部主对话。",
+                      "Project folders can only be processed from main conversations; batch actions require all main conversations in the project.",
+                    )}
               </p>
             )}
             <Button
@@ -1005,10 +1080,15 @@ export function Operations({
                 </p>
                 {plan.fileCount !== undefined && (
                   <p>
-                    {t(
-                      `包含 ${plan.fileCount} 个会话文件（含分页片段）。`,
-                      `Includes ${plan.fileCount} conversation files (including history fragments).`,
-                    )}
+                    {antigravity
+                      ? t(
+                          `包含 ${plan.fileCount} 个会话文件。`,
+                          `Includes ${plan.fileCount} conversation files.`,
+                        )
+                      : t(
+                          `包含 ${plan.fileCount} 个会话文件（含分页片段）。`,
+                          `Includes ${plan.fileCount} conversation files (including history fragments).`,
+                        )}
                   </p>
                 )}
                 <ul className="operation-scope">
@@ -1111,17 +1191,7 @@ export function Operations({
                           running ||
                           (action === "trashProject" && item.projectHandled)
                         }
-                        onClick={() =>
-                          setConfirmation({
-                            description: `${item.title}\n${item.path}\n${action === "restore" ? t("恢复到原数据目录。", "Restore to the original data folder.") : action === "purge" ? t("永久清除此回收站记录，无法恢复。", "Permanently remove this trash entry; it cannot be restored.") : t("选择关联项目目录的处理方式。", "Choose how to process the associated project folder.")}`,
-                            paths: [item.path],
-                            request: {
-                              action,
-                              id: item.id,
-                              projectMode: "recycle",
-                            },
-                          })
-                        }
+                        onClick={() => confirmTrashAction(item, action)}
                       >
                         {action === "restore"
                           ? t("恢复…", "Restore…")

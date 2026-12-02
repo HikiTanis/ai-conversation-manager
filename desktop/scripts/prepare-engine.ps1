@@ -10,4 +10,5 @@ foreach ($name in @('CodexConversationManager.exe','CodexConversationManager.exe
  Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $target $name) -Force
 }
 Get-ChildItem -LiteralPath $source -Filter '*.dll' -File | Copy-Item -Destination $target -Force
+Copy-Item -LiteralPath (Join-Path $source 'antigravity') -Destination $target -Recurse -Force
 Write-Host "Prepared compatibility engine: $target"

@@ -59,6 +59,7 @@
     <None Include="DialogTheme.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\adapters\dsh\backend.cjs" Link="backend.cjs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\adapters\dsh\packages.cjs" Link="packages.cjs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\adapters\antigravity\*.cjs" Link="antigravity\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\tests\ui\*.cs" Link="Tests\%(Filename)%(Extension)" />

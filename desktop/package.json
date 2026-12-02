@@ -1,6 +1,6 @@
 {
   "name": "conversation-manager-desktop",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --no-bundle",
     "prepare:engine": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-engine.ps1",
-    "test:bridge": "node --test --test-concurrency=1 tests/bridge.test.cjs tests/operations.test.cjs tests/paginated-history.test.cjs",
+    "test:bridge": "node --test --test-concurrency=1 tests/bridge.test.cjs tests/operations.test.cjs tests/paginated-history.test.cjs tests/antigravity-package.test.cjs ../tests/antigravity/*.test.cjs",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\""
   },
   "dependencies": {

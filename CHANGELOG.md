@@ -2,6 +2,11 @@
 
 All notable changes are documented here. The project follows semantic versioning for public releases.
 
+## [2.2.0] - 2026-12-02
+
+- 新增 Google Antigravity 2.37.0 桌面数据源，支持会话预览、归档、备份与导入、删除和回收站恢复。
+- `.agchat` 和 `.agproject` 保留原会话 ID 和项目归属。详见 [发布说明](docs/releases/v2.2.0.md)。
+
 ## [2.1.2] - 2026-12-01
 
 - 完整预览与备份分页对话及分叉引用的历史，保护其他对话仍在引用的文件。

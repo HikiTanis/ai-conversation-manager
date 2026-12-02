@@ -138,6 +138,59 @@ test("preview treats conversation content as text and exposes no write command",
   await user.click(screen.getByRole("button", { name: "关闭预览" }));
   expect(document.querySelector(".preview-dialog[open]")).toBeNull();
 });
+
+test("Antigravity restores the provider preference, routes previews and shows its own data folder", async () => {
+  localStorage.setItem("preview.provider", "antigravity");
+  localStorage.setItem("preview.language", "en");
+  const user = userEvent.setup(),
+    api = fakeGateway();
+  render(<App gateway={api} />);
+  await screen.findByText("Antigravity 对话管理功能");
+  expect(
+    screen
+      .getByRole("button", { name: "Antigravity" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(await screen.findByText(/Project files: 1000 B/)).toBeTruthy();
+  await user.click(screen.getAllByRole("button", { name: "View" })[0]);
+  await screen.findByText("<script>unsafe</script>");
+  expect(api.read).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "preview",
+      provider: "antigravity",
+      home: "演示数据 / Antigravity",
+      id: "main-demo",
+      sessionPath: "conversations/main-demo.db",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Close preview" }));
+  await user.click(
+    screen.getByRole("button", { name: "Settings and maintenance" }),
+  );
+  expect(screen.getByRole("button", { name: "Recover" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Data folder" }));
+  const folder = screen.getByRole("textbox", { name: /Absolute data folder/ });
+  expect(folder.getAttribute("placeholder")).toContain(".gemini\\antigravity");
+  await user.clear(folder);
+  await user.type(folder, "E:\\antigravity-test");
+  await user.click(screen.getByRole("button", { name: "Read folder" }));
+  expect(api.read).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "list",
+      provider: "antigravity",
+      home: "E:\\antigravity-test",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "DSH" }));
+  await screen.findByText("DSH 对话管理功能");
+  expect(api.read).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "list",
+      provider: "dsh",
+      home: "",
+    }),
+  );
+});
 test("loading blocks provider changes and a failed read allows retry", async () => {
   let reject!: (error: Error) => void;
   const api: Gateway = {
@@ -353,6 +406,61 @@ test("package summary enables file restoration and suggests the target before im
   );
 });
 
+test("Antigravity can inspect and import a conversation backup without project mapping or copying IDs", async () => {
+  localStorage.setItem("preview.provider", "antigravity");
+  const user = userEvent.setup(),
+    api = fakeGateway();
+  api.operate = vi.fn(
+    async (r) =>
+      (r.action === "packageInfo"
+        ? {
+            raw: false,
+            created: "2026-12-02",
+            bytes: 2048,
+            mainCount: 1,
+            subagentCount: 0,
+            projects: [
+              { title: "Test project", path: "D:\\project", hasFiles: false },
+            ],
+            hasFiles: false,
+            fileCount: 0,
+            fileBytes: 0,
+            suggestedTarget: "",
+          }
+        : { message: "Completed" }) as never,
+  );
+  render(<App gateway={api} />);
+  await screen.findByText("Antigravity 对话管理功能");
+  await user.click(screen.getByRole("button", { name: "导入与恢复" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "备份包" }),
+    "E:\\test.agchat",
+  );
+  await screen.findByText("Test project");
+  expect(
+    screen.queryByRole("checkbox", { name: /映射到新的项目目录/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "对话冲突策略" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "先检查（不写入）" }));
+  const request = {
+    package: "E:\\test.agchat",
+    provider: "antigravity",
+    map: false,
+    target: "",
+    restoreFiles: false,
+  };
+  expect(api.operate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ ...request, action: "inspect" }),
+  );
+  await user.click(screen.getByRole("button", { name: "关闭操作窗口" }));
+  await user.click(screen.getByRole("button", { name: "开始导入…" }));
+  await user.click(screen.getByRole("button", { name: "确认执行" }));
+  expect(api.operate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ ...request, action: "import" }),
+  );
+  expect(vi.mocked(api.operate).mock.lastCall?.[0].mode).toBeUndefined();
+});
+
 test("repair protects live descendants and can locate the child for follow-up", async () => {
   const user = userEvent.setup(),
     api = fakeGateway();
@@ -458,4 +566,72 @@ test("read-only diagnostics never offer deletion confirmation", async () => {
   await screen.findByText("All history preserved");
   expect(screen.queryByRole("button", { name: "确认执行" })).toBeNull();
   expect(api.operate).toHaveBeenCalledTimes(1);
+});
+
+test("Antigravity trash verifies the original folder before enabling its confirmation", async () => {
+  localStorage.setItem("preview.provider", "antigravity");
+  const user = userEvent.setup(),
+    api = fakeGateway();
+  const folder = "E:\\verified-project";
+  api.operate = vi.fn(async (r) => {
+    if (r.action === "trash")
+      return {
+        items: [
+          {
+            id: "legacy",
+            title: "Old batch",
+            path: folder,
+            bytes: 200,
+            deleted: "2026-12-01",
+            projectHandled: true,
+          },
+          {
+            id: "current",
+            title: "New batch",
+            path: folder,
+            bytes: 200,
+            deleted: "2026-12-02",
+            projectHandled: false,
+          },
+        ],
+      } as never;
+    if (r.action === "planTrashProject")
+      return { path: folder, token: "folder-proof" } as never;
+    return { message: "Folder processed" } as never;
+  });
+  render(<App gateway={api} />);
+  await screen.findByText("Antigravity 对话管理功能");
+  await user.click(screen.getByRole("button", { name: "回收站" }));
+  const buttons = await screen.findAllByRole("button", {
+    name: "处理项目目录…",
+  });
+  expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+  await user.click(buttons[1]);
+  expect(api.operate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      provider: "antigravity",
+      action: "planTrashProject",
+      id: "current",
+    }),
+  );
+  await user.click(screen.getByRole("combobox", { name: "项目目录处理方式" }));
+  await user.click(screen.getByRole("option", { name: "永久递归删除" }));
+  const confirm = screen.getByRole("button", {
+    name: "确认执行",
+  }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  await user.type(
+    screen.getByRole("textbox", { name: "永久删除项目确认" }),
+    "verified-project",
+  );
+  await user.click(confirm);
+  expect(api.operate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "trashProject",
+      id: "current",
+      token: "folder-proof",
+      projectMode: "permanent",
+      projectConfirmation: "verified-project",
+    }),
+  );
 });

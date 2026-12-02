@@ -30,7 +30,16 @@ internal static class DesktopPreviewCache
         public List<long> offsets { get; set; } = new List<long>();
         public List<Navigation> navigation { get; set; } = new List<Navigation>();
     }
-    private static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexConversationManager", "PreviewCache-v1");
+    private static string Root
+    {
+        get
+        {
+            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrWhiteSpace(local) || !Path.IsPathRooted(local))
+                local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(local, "CodexConversationManager", "PreviewCache-v1");
+        }
+    }
     private static string Key(DesktopReadBridge.Request request, string home, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path)) return null;
@@ -88,44 +97,73 @@ internal static class DesktopPreviewCache
         string path = CodexCatalog.ResolveSessionPath(session);
         string key = Key(request, home, path);
         if (key == null) throw new IOException("Conversation changed. Refresh the list.");
+        return GetOrCreate(key,request.offset ?? 0,accept => {
+            var messages = (BackendContext.IsDsh ? DshService.ReadConversation(session) : ConversationReader.Read(session)).Messages;
+            foreach (var message in messages)
+            {
+                string text = message.Text;
+                accept(new Message { role = message.IsNotice ? "notice" : message.IsUser ? "user" : "assistant", time = message.DisplayTime,
+                    text = text, truncated = text.Length > 100000 });
+            }
+            if (key != Key(request, home, path)) throw new IOException("Conversation changed while reading. Please reopen it.");
+        });
+    }
+    public static object Antigravity(DesktopReadBridge.Request request)
+    {
+        const string script = "antigravity/backend.cjs";
+        if (TextHelpers.IsWithin(Root, request.home) || TextHelpers.IsWithin(request.home, Root))
+            throw new IOException("The preview cache overlaps the data folder.");
+        var identity = new { action = "previewKey", request.provider, request.id, request.home, request.projectId, request.language, request.sessionPath };
+        string key = NodeAdapter.Call<string>(identity,script,"Antigravity");
+        if (key == "") return NodeAdapter.Call<object>(request,script,"Antigravity");
+        if (key == null || key.Length != 64 || key.Any(c => !Uri.IsHexDigit(c))) throw new IOException("Invalid preview revision.");
+        return GetOrCreate(key,request.offset ?? 0,accept =>
+            NodeAdapter.Stream(new { action = "streamPreview", request.provider, request.id, request.home, request.projectId,
+                request.language, request.sessionPath, revision = key },script,accept),
+            () => key == NodeAdapter.Call<string>(identity,script,"Antigravity"));
+    }
+    private static object GetOrCreate(string key, int offset, Action<Action<Message>> streamMessages, Func<bool> stillCurrent = null)
+    {
+        if (offset < 0) throw new InvalidDataException("Invalid preview offset.");
         Directory.CreateDirectory(Root);
         using var mutex = new Mutex(false, "Local\\CcmPreview-" + key);
-        bool acquired;
-        try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(85)); }
+        bool acquired, waited = false;
+        try {
+            acquired = mutex.WaitOne(0);
+            if (!acquired) { waited = true; acquired = mutex.WaitOne(TimeSpan.FromSeconds(85)); }
+        }
         catch (AbandonedMutexException) { acquired = true; }
         if (!acquired) throw new IOException("Conversation is still being read. Please retry.");
         string temporary = Path.Combine(Root, key + "." + Guid.NewGuid().ToString("N"));
         try
         {
-            object cached = Read(key, request.offset ?? 0);
+            if (waited && stillCurrent != null && !stillCurrent()) throw new IOException("Conversation changed while waiting. Please reopen it.");
+            object cached = Read(key, offset);
             if (cached != null) return cached;
-            var messages = (BackendContext.IsDsh ? DshService.ReadConversation(session) : ConversationReader.Read(session)).Messages;
             Index index = new Index();
             var serializer = JsonSerialization.NewSerializer();
             Navigation current = null;
             using (FileStream output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (BinaryWriter writer = new BinaryWriter(output, Encoding.UTF8))
-                for (int i = 0; i < messages.Count; i++)
+                streamMessages(message =>
                 {
-                    ConversationMessage message = messages[i];
-                    string text = message.Text;
-                    if (message.IsUser)
+                    if (message.role == "user")
                     {
-                        current = new Navigation { index = i, number = index.navigation.Count + 1, question = Compact(text, 180), answer = "" };
+                        current = new Navigation { index = index.offsets.Count, number = index.navigation.Count + 1, question = Compact(message.text, 180), answer = "" };
                         index.navigation.Add(current);
                     }
-                    else if (!message.IsNotice && current != null && string.IsNullOrEmpty(current.answer)) current.answer = Compact(text, 300);
+                    else if (message.role == "assistant" && current != null && string.IsNullOrEmpty(current.answer)) current.answer = Compact(message.text, 300);
                     index.offsets.Add(output.Position);
-                    writer.Write(serializer.Serialize(new Message { role = message.IsNotice ? "notice" : message.IsUser ? "user" : "assistant", time = message.DisplayTime, text = text.Length > 100000 ? text.Substring(0, 100000) : text, truncated = text.Length > 100000 }));
-                }
-            if (key != Key(request, home, path)) throw new IOException("Conversation changed while reading. Please reopen it.");
+                    if (message.text.Length > 100000) message.text = message.text.Substring(0,100000);
+                    writer.Write(serializer.Serialize(message));
+                });
             string body = Path.Combine(Root, key + ".bin"), metadata = Path.Combine(Root, key + ".json");
             File.Delete(metadata);
             File.Delete(body);
             File.Move(temporary, body);
             File.WriteAllText(temporary, serializer.Serialize(index), new UTF8Encoding(false));
             File.Move(temporary, metadata);
-            object result = Read(key, request.offset ?? 0, false);
+            object result = Read(key, offset, false);
             Trim(key);
             return result ?? throw new IOException("Could not read the conversation cache.");
         }

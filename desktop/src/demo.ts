@@ -1,6 +1,7 @@
 import type { Catalog, Gateway, Preview, Provider } from "./types";
+import { providerNames } from "./types";
 export function demoCatalog(provider: Provider): Catalog {
-  const name = provider === "codex" ? "Codex" : "DSH";
+  const name = providerNames[provider];
   return {
     provider,
     home: `演示数据 / ${name}`,
@@ -15,7 +16,10 @@ export function demoCatalog(provider: Provider): Catalog {
           {
             id: "main-demo",
             title: `${name} 对话管理功能`,
-            path: "sessions/main-demo.jsonl",
+            path:
+              provider === "antigravity"
+                ? "conversations/main-demo.db"
+                : "sessions/main-demo.jsonl",
             archived: false,
             subagent: false,
             updated: "2026-10-12 12:00",
@@ -26,7 +30,10 @@ export function demoCatalog(provider: Provider): Catalog {
           {
             id: "archive-demo",
             title: `${name} 已归档的界面方案`,
-            path: "sessions/archive-demo.jsonl",
+            path:
+              provider === "antigravity"
+                ? "conversations/archive-demo.db"
+                : "sessions/archive-demo.jsonl",
             archived: true,
             subagent: false,
             updated: "2026-10-11 16:20",
@@ -37,7 +44,10 @@ export function demoCatalog(provider: Provider): Catalog {
           {
             id: "child-demo",
             title: `${name} 子代理检查`,
-            path: "sessions/child-demo.jsonl",
+            path:
+              provider === "antigravity"
+                ? "conversations/child-demo.db"
+                : "sessions/child-demo.jsonl",
             archived: false,
             subagent: true,
             parentId: "main-demo",
@@ -68,7 +78,7 @@ export const demoGateway: Gateway = {
       messages: [
         {
           role: "user",
-          text: "沿用原来的界面，支持切换 Codex 和 DSH，再按归档状态分类。",
+          text: "我想查看这个项目最近的对话和已归档的对话。",
           time: "12:00",
           truncated: false,
         },

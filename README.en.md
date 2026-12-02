@@ -1,12 +1,10 @@
 # AI Conversation Manager
 
-Stable **2.1.0** adds startup update checks and in-app upgrades for installed and portable builds. See [update behavior](docs/UPDATES.md). Versions 2.0.3 and earlier need one manual upgrade to acquire the updater.
+> **v2.2.0 adds Google Antigravity desktop conversation management.** Use in-app updates from v2.1.0. Versions 2.0.3 and earlier require a manual upgrade.
 
-> **v2.1.2 reads and backs up history across Codex rollout files and supports native project assignments and host-specific sidebar cleanup.** Use in-app updates from v2.1.0; versions 2.0.3 and earlier require a manual upgrade.
+**A Windows desktop application for Codex, DeepSeek Harness (DSH) and Google Antigravity conversations, projects and backups.**
 
-**A Windows desktop application for Codex and DeepSeek Harness (DSH) conversations, projects and backups.**
-
-[简体中文](README.md) · **Stable v2.1.2** · [Download](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.1.2)
+[简体中文](README.md) · **Stable v2.2.0** · [Download](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.0)
 
 Version 2.0.0 is a full desktop architecture upgrade: React + TypeScript UI, a Tauri + Rust host, and separate read/operation bridges to the retained C# and Node storage engines. The product replaces the Codex Conversation Manager name; the repository is now named ai-conversation-manager. This is an independent community project, unaffiliated with OpenAI or DeepSeek.
 
@@ -14,8 +12,8 @@ Version 2.0.0 is a full desktop architecture upgrade: React + TypeScript UI, a T
 
 ## Downloads
 
-- `AI-Conversation-Manager-2.1.2-Windows-x64-Setup.exe`: per-user installer.
-- `AI-Conversation-Manager-2.1.2-Windows-x64-Portable.zip`: extract the entire folder and run `Start.cmd`.
+- `AI-Conversation-Manager-2.2.0-Windows-x64-Setup.exe`: per-user installer.
+- `AI-Conversation-Manager-2.2.0-Windows-x64-Portable.zip`: extract the entire folder and run `Start.cmd`.
 - `SHA256SUMS.txt`: verify both downloads with `Get-FileHash -Algorithm SHA256`.
 
 Requires Windows 10/11 x64, .NET Framework 4.8 and WebView2. The installer downloads WebView2 if missing. Node.js and its license are bundled; retain the whole `engine/` directory. No development toolchain is needed to run the application. Binaries are not Authenticode-signed.
@@ -28,7 +26,7 @@ Install or extract into a new directory when upgrading from 1.x. Existing data a
 - Installed builds retain their directory; portable builds back up old files and attempt rollback if replacement fails.
 - Update installation and conversation writes are mutually exclusive. Release manifests, the GitHub API and public release pages provide fallback update sources.
 
-See [release notes](docs/releases/v2.1.2.md) and [update behavior](docs/UPDATES.md).
+See [release notes](docs/releases/v2.2.0.md) and [update behavior](docs/UPDATES.md).
 
 ## Features introduced in 2.0.0
 
@@ -41,6 +39,10 @@ See [release notes](docs/releases/v2.1.2.md) and [update behavior](docs/UPDATES.
 - Stable installer and portable distributions with runtime dependencies, notices and SHA-256 checksums.
 
 ## Compatibility
+
+Antigravity support covers the Windows 2.37.0 desktop SQLite format. Select **Antigravity** to browse projects and subagents, preview messages, archive chats, back up, import, delete or restore. Use `.agchat` for conversations and `.agproject` to include project files. Exit Antigravity before backups and writes.
+
+Imports preserve each conversation’s original ID and project. Verified extensions of an existing history can be merged. Divergent histories stop the import. Generating an independent copy with a new ID and assigning imported history to another project are unsupported. Project files can be restored to a chosen directory.
 
 Codex uses `.codexchat` / `.codexproject`; DSH uses `.dshchat` / `.dshproject`. Legacy Codex `.codexpack` / `.codexbundle` imports remain supported. Packages cannot be cross-imported between providers. Codex archive changes still use the Codex client; DSH archive changes are available here.
 
@@ -62,4 +64,4 @@ Windows x64, Node.js 24, .NET SDK 8, stable MSVC Rust and Microsoft C++ Build To
 .\scripts\package.ps1 -SkipUiTests
 ```
 
-Outputs: `release/v2.0.0/`. See [desktop development](desktop/README.md), [architecture](docs/ARCHITECTURE.md), [release notes](docs/releases/v2.0.0.md), [contributing](.github/CONTRIBUTING.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt).
+Packages are written to `release/v2.2.0/`. See [desktop development](desktop/README.md), [architecture](docs/ARCHITECTURE.md), [release notes](docs/releases/v2.2.0.md), [contributing](.github/CONTRIBUTING.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt).

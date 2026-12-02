@@ -36,6 +36,8 @@ Desktop.ini
 tests/dsh/.tmp/
 *.dshchat
 *.dshproject
+*.agchat
+*.agproject
 
 # Desktop build and browser verification artifacts
 node_modules/

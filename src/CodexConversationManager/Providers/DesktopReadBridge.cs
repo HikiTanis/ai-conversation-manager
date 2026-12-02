@@ -45,17 +45,22 @@ internal static class DesktopReadBridge
             while (length < buffer.Length && (read = input.Read(buffer, length, buffer.Length - length)) > 0) length += read;
             if (length == buffer.Length) throw new InvalidDataException("Request is too large.");
             var request = json.Deserialize<Request>(new string(buffer, 0, length));
-            if (request == null || (request.provider != "codex" && request.provider != "dsh")) throw new InvalidDataException("Unsupported provider.");
+            if (request == null || (request.provider != "codex" && request.provider != "dsh" && request.provider != "antigravity")) throw new InvalidDataException("Unsupported provider.");
             if (!operations && request.action != "list" && request.action != "preview" && request.action != "storage") throw new InvalidDataException("This bridge only supports catalog, preview and storage reads.");
-            if (operations && !DesktopOperations.Supports(request.action)) throw new InvalidDataException("Unsupported operation.");
+            if (operations && !DesktopOperations.Supports(request.action) && !(request.provider == "antigravity" && request.action == "planTrashProject")) throw new InvalidDataException("Unsupported operation.");
             UiLanguage.Initialize(request.language == "en" ? "en-US" : "zh-CN");
             BackendContext.IsDsh = request.provider == "dsh";
-            string home = string.IsNullOrWhiteSpace(request.home) ? (BackendContext.IsDsh ? DshService.Home : CodexCatalog.ResolveCodexHome()) : request.home;
+            bool antigravity = request.provider == "antigravity";
+            string home = request.home;
+            if (string.IsNullOrWhiteSpace(home))
+                home = antigravity ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity")
+                    : BackendContext.IsDsh ? DshService.Home : CodexCatalog.ResolveCodexHome();
             if (!Path.IsPathRooted(home)) throw new InvalidDataException("Data folder must be an absolute path.");
             home = Path.GetFullPath(home);
             if (!Directory.Exists(home)) throw new DirectoryNotFoundException("Data folder does not exist: " + home);
+            request.home = home;
             if (BackendContext.IsDsh) DshService.Home = home;
-            else Environment.SetEnvironmentVariable("CODEX_HOME", home);
+            else if (!antigravity) Environment.SetEnvironmentVariable("CODEX_HOME", home);
             if (operations) {
                 // Cross-process exclusion also protects two desktop windows.
                 string lockHome = home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToUpperInvariant();
@@ -63,8 +68,19 @@ internal static class DesktopReadBridge
                 bool acquired;
                 try { acquired = mutex.WaitOne(0); } catch (System.Threading.AbandonedMutexException) { acquired = true; }
                 if (!acquired) throw new InvalidOperationException("Another operation is running. Wait for it to finish.");
-                try { writer.Write(json.Serialize(new { ok = true, result = DesktopOperations.Execute(request, home) })); return 0; }
+                try {
+                    object operationResult = antigravity
+                        ? AntigravityPackages.Operate(request)
+                        : DesktopOperations.Execute(request, home);
+                    writer.Write(json.Serialize(new { ok = true, result = operationResult })); return 0;
+                }
                 finally { mutex.ReleaseMutex(); }
+            }
+            if (antigravity) {
+                var antigravityResult = request.action == "preview" ? DesktopPreviewCache.Antigravity(request)
+                    : NodeAdapter.Call<object>(request, "antigravity/backend.cjs", "Antigravity");
+                writer.Write(json.Serialize(new { ok = true, result = antigravityResult }));
+                return 0;
             }
             if (request.action == "preview") {
                 var cached = DesktopPreviewCache.TryRead(request, home);

@@ -1,4 +1,10 @@
-export type Provider = "codex" | "dsh";
+export const providers = ["codex", "dsh", "antigravity"] as const;
+export type Provider = (typeof providers)[number];
+export const providerNames: Record<Provider, string> = {
+  codex: "Codex",
+  dsh: "DSH",
+  antigravity: "Antigravity",
+};
 export type Language = "zh" | "en";
 export type ArchiveFilter = "all" | "active" | "archived";
 export interface Session {
@@ -70,6 +76,7 @@ export type OperationAction =
   | "restore"
   | "purge"
   | "trashProject"
+  | "planTrashProject"
   | "planDelete"
   | "delete"
   | "archive"

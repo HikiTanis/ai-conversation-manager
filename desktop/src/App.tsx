@@ -12,6 +12,8 @@ import { demoGateway } from "./demo";
 import {
   filterSessions,
   formatBytes,
+  providers,
+  providerNames,
   type StorageSummary,
   type ArchiveFilter,
   type Catalog,
@@ -41,9 +43,11 @@ export default function App({
 }: {
   gateway?: Gateway;
 }) {
-  const [provider, setProvider] = useState<Provider>(() =>
-    preference("preview.provider", "codex") === "dsh" ? "dsh" : "codex",
-  );
+  const [provider, setProvider] = useState<Provider>(() => {
+    const saved = preference("preview.provider", "codex");
+    return providers.find((p) => p === saved) ?? "codex";
+  });
+  const antigravity = provider === "antigravity";
   const [lang, setLang] = useState<Language>(() =>
     preference("preview.language", "zh") === "en" ? "en" : "zh",
   );
@@ -225,8 +229,11 @@ export default function App({
   function changeProvider(next: Provider) {
     if (busy || previewBusy || next === provider) return;
     setProvider(next);
+    setCatalog(null);
     setHome("");
     setHomeDraft("");
+    operationsHome.current = "";
+    setCommand(null);
     remember("preview.provider", next);
   }
   function toggle(id: string) {
@@ -243,15 +250,18 @@ export default function App({
           <Icon name="chat" />
         </span>
         <strong>{t("AI 对话管理器", "AI Conversation Manager")}</strong>
-        <div className="segmented provider-switch" aria-label="Provider">
-          {(["codex", "dsh"] as Provider[]).map((p) => (
+        <div
+          className="segmented provider-switch"
+          aria-label={t("数据源", "Provider")}
+        >
+          {providers.map((p) => (
             <Button
               key={p}
               aria-pressed={provider === p}
               disabled={busy || previewBusy}
               onClick={() => changeProvider(p)}
             >
-              {p === "codex" ? "Codex" : "DSH"}
+              {providerNames[p]}
             </Button>
           ))}
         </div>
@@ -304,20 +314,24 @@ export default function App({
           >
             {t("数据目录", "Data folder")}
           </Button>
-          <Button
-            variant="text"
-            disabled={busy || demo}
-            onClick={() =>
-              setCommand({
-                action: provider === "dsh" ? "recover" : "repair",
-                ids: [],
-              })
-            }
-          >
-            {provider === "dsh"
-              ? t("中断恢复", "Recover")
-              : t("检查修复", "Repair")}
-          </Button>
+          {provider !== "dsh" && (
+            <Button
+              variant="text"
+              disabled={busy || demo}
+              onClick={() => setCommand({ action: "repair", ids: [] })}
+            >
+              {t("检查修复", "Repair")}
+            </Button>
+          )}
+          {provider !== "codex" && (
+            <Button
+              variant="text"
+              disabled={busy || demo}
+              onClick={() => setCommand({ action: "recover", ids: [] })}
+            >
+              {t("中断恢复", "Recover")}
+            </Button>
+          )}
           <Button
             variant="text"
             disabled={busy || previewBusy}
@@ -586,7 +600,7 @@ export default function App({
                     ),
                   )}
                   <div className="spacer" />
-                  {provider === "dsh" && (
+                  {provider !== "codex" && (
                     <>
                       <Button
                         disabled={busy || demo || !selectedVisible.length}
@@ -845,7 +859,7 @@ export default function App({
         >
           <h2>
             {t("选择数据目录", "Choose a data folder")} ·{" "}
-            {provider === "codex" ? "Codex" : "DSH"}
+            {providerNames[provider]}
           </h2>
           <label>
             {t(
@@ -857,9 +871,9 @@ export default function App({
               value={homeDraft}
               onChange={(e) => setHomeDraft(e.target.value)}
               placeholder={
-                provider === "codex"
-                  ? "C:\\Users\\you\\.codex"
-                  : "C:\\Users\\you\\.dsh"
+                antigravity
+                  ? "C:\\Users\\you\\.gemini\\antigravity"
+                  : `C:\\Users\\you\\.${provider}`
               }
             />
           </label>

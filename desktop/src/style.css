@@ -1088,7 +1088,7 @@ dialog::backdrop {
     height: 30px;
   }
   .titlebar > strong {
-    font-size: 14px;
+    display: none;
   }
   .navigation .icon {
     display: none;

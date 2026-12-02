@@ -37,7 +37,7 @@ npm run test:bridge
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-`test:bridge` 使用隔离合成目录，验证 Codex／DSH 备份、检查、导入、合并、独立副本、删除、恢复，以及 Zstandard 和缓存失效。不向仓库放入真实数据。
+`test:bridge` 使用隔离合成目录，验证三种数据源的备份、导入、删除与恢复。Antigravity 用例还覆盖同 ID 历史前进、分叉拒绝、原生索引和项目目录身份核验。Codex 和 DSH 另有独立副本及 Zstandard 回归。
 
 ## 模块
 

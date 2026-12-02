@@ -1,25 +1,25 @@
 # AI Conversation Manager · AI 对话管理器
 
-> **v2.1.2 可完整预览和备份 Codex 多文件分页对话，并适配新版项目归属和多主机侧栏。** v2.1.0 和 v2.1.1 用户可在软件内检查更新。v2.0.3 及更早版本请手动安装。
+> **v2.2.0 新增 Google Antigravity 桌面会话管理。** v2.1.0 起可在软件内检查更新。
 
-**在一个 Windows 桌面应用里管理 Codex 与 DeepSeek Harness（DSH）的对话、项目和备份。**
+**在一个 Windows 桌面应用里管理 Codex、DeepSeek Harness（DSH）和 Google Antigravity 的对话、项目和备份。**
 
-[English](README.en.md) · **正式版 v2.1.2** · [下载安装包](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.1.2) · [完整更新说明](docs/releases/v2.1.2.md)
+[English](README.en.md) · **正式版 v2.2.0** · [下载安装包](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.0) · [完整更新说明](docs/releases/v2.2.0.md)
 
 2.0.0 是桌面架构全面升级的正式版本：界面改用 **React + TypeScript**，桌面宿主改用 **Tauri + Rust**，通过独立读写桥接复用经过验证的 C#／Node 存储与事务引擎。新版统一了 Codex 与 DSH 的使用流程，增加压缩会话支持、连续阅读、完整数字导航与持久缓存。旧版名称 Codex Conversation Manager 更名为 AI Conversation Manager；仓库已更名为 ai-conversation-manager。
 
-本项目是独立社区工具，与 OpenAI、DeepSeek 无隶属关系。
+本项目是独立社区工具，与 OpenAI、DeepSeek、Google 无隶属关系。
 
 > **v2.0.1 是数据安全修复版本，建议旧版用户升级。** 侧栏检查已改为只读诊断，不再调用删除；导入、回收站及 DSH 合并增加数据保护。见 [修复说明](docs/releases/v2.0.1.md) 和 [审查记录](docs/DATA-SAFETY-AUDIT.md)。
 
 ## 下载与运行
 
-在 [v2.1.2 Releases](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.1.2) 下载：
+在 [v2.2.0 Releases](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.0) 下载：
 
 | 文件 | 用途 |
 | --- | --- |
-| `AI-Conversation-Manager-2.1.2-Windows-x64-Setup.exe` | 正式安装包，中英文安装向导，按当前用户安装 |
-| `AI-Conversation-Manager-2.1.2-Windows-x64-Portable.zip` | 免安装版，完整解压后运行 `Start.cmd` |
+| `AI-Conversation-Manager-2.2.0-Windows-x64-Setup.exe` | 正式安装包，中英文安装向导，按当前用户安装 |
+| `AI-Conversation-Manager-2.2.0-Windows-x64-Portable.zip` | 免安装版，完整解压后运行 `Start.cmd` |
 | `SHA256SUMS.txt` | 安装包与 ZIP 的 SHA-256 校验值 |
 
 运行环境：**Windows 10/11 x64、.NET Framework 4.8、Microsoft Edge WebView2 Runtime**。安装包会在缺少 WebView2 时联网安装；免安装版使用系统已有的 WebView2。Node.js 运行时随包附带，普通使用不需要 Rust、C++、Node.js 或 .NET SDK。主程序旁的 `engine/` 必须保留。
@@ -48,31 +48,33 @@
 
 ## 支持哪些操作
 
-| 功能 | Codex | DSH |
-| --- | --- | --- |
-| 项目分组、搜索、路径与大小统计 | 支持 | 支持 |
-| 主对话／子代理、归档筛选 | 支持 | 支持 |
-| 归档／取消归档 | 通过 Codex 客户端操作 | 支持 |
-| JSONL／Zstandard 会话阅读 | 支持 | 支持多帧 Zstandard |
-| 仅对话备份 | `.codexchat` | `.dshchat` |
-| 项目与对话备份 | `.codexproject` | `.dshproject` |
-| 导入检查、路径映射、智能合并、独立副本 | 支持 | 支持 |
-| 删除范围预览、后代联动、回收站恢复与清除 | 支持 | 支持 |
-| 旧格式导入 | `.codexpack`／`.codexbundle` | 不适用 |
-| 侧栏残留修复／中断操作恢复 | Codex 只读诊断 | DSH 中断恢复 |
+| 功能 | Codex | DSH | Antigravity |
+| --- | --- | --- | --- |
+| 项目分组、搜索、主对话与子代理筛选 | 支持 | 支持 | 支持 |
+| 归档／取消归档 | 通过 Codex 客户端操作 | 支持 | 支持 |
+| 消息预览 | JSONL／Zstandard | 支持多帧 Zstandard | 原生日志，缺失消息可显示搜索摘录 |
+| 仅对话备份 | `.codexchat` | `.dshchat` | `.agchat` |
+| 项目与对话备份 | `.codexproject` | `.dshproject` | `.agproject` |
+| 导入检查、同 ID 历史合并 | 支持 | 支持 | 核验历史包含关系，分叉时停止 |
+| 生成新 ID 的独立副本、将会话改挂到另一项目 | 支持 | 支持 | 保留原 ID 和原项目归属 |
+| 删除范围预览、后代联动、回收站恢复与清除 | 支持 | 支持 | 支持 |
+| 旧格式导入 | `.codexpack`／`.codexbundle` | 不适用 | 不适用 |
+| 维护 | 侧栏只读诊断 | 中断操作恢复 | 中断操作恢复 |
 
-两个来源各自管理，**不进行 Codex 与 DSH 格式互转**。导入目标需要先由对应客户端初始化。
+每个数据源使用自己的备份格式。导入前请先用对应客户端初始化目标数据目录。
 
 ## 常用流程
 
-1. **查看与整理**：选择 Codex 或 DSH → 选择项目 → 筛选主对话／子代理与归档状态 → 打开阅读或勾选操作。
-2. **迁移对话**：跨项目勾选主对话 → 创建仅对话备份 → 在目标位置检查备份 → 选择路径映射及合并／独立副本 → 导入。
+1. 在数据源中选择 Codex、DSH 或 Antigravity，选择项目，按主对话、子代理或归档状态筛选，再预览或勾选会话。
+2. 跨项目勾选会话，创建仅对话备份，在目标位置检查并导入。Antigravity 保留原会话 ID 和项目归属。
 3. **迁移整个项目**：创建完整项目备份 → 选择项目与文件 → 在目标位置配置文件冲突策略 → 检查后导入。
 4. **删除与恢复**：查看实际删除范围及关联后代 → 确认执行 → 在软件回收站恢复或清除。项目永久删除还需要输入目录名。
 
 执行导入、删除或恢复前请退出对应客户端，DSH 归档修改也需退出 DSH。操作完成前不要重新打开客户端。源备份应保留到目标客户端能够正常打开会话为止。
 
 ## 兼容范围与边界
+
+- Antigravity 已适配 Windows 桌面版 2.37.0 的 SQLite 存储。默认目录为 `%USERPROFILE%\.gemini\antigravity`。备份、导入、归档、删除和恢复前请退出 Antigravity。项目备份附带的文件可还原到所选目录。
 
 - Codex 的读取、备份和导入使用内置引擎；删除要求 **Codex CLI 0.148.0 或更高版本**，也会尝试发现兼容的客户端内置运行时。
 - Codex 压缩会话备份保存完整解压 JSONL 与校验值。新导入使用 JSONL，合并到已有压缩目标时保持压缩。单条 rollout 解压上限 8 GiB，涉及 ID 重写的单项上限 512 MiB。
@@ -92,12 +94,13 @@
 .\scripts\package.ps1 -SkipUiTests
 ```
 
-产物在 `release/v2.0.0/`。开发运行、模块划分和独立验证命令见 [开发说明](desktop/README.md)、[架构说明](docs/ARCHITECTURE.md) 和 [贡献指南](.github/CONTRIBUTING.md)。
+产物在 `release/v2.2.0/`。开发运行、模块划分和独立验证命令见 [开发说明](desktop/README.md)、[架构说明](docs/ARCHITECTURE.md) 和 [贡献指南](.github/CONTRIBUTING.md)。
 
 ```text
 desktop/                      React / TypeScript 界面与 Tauri / Rust 宿主
 src/CodexConversationManager/  C# 兼容引擎、事务与保留的旧 WPF 源码
 adapters/dsh/                 DSH Node 存储与备份适配器
+adapters/antigravity/         Antigravity SQLite 存储与备份适配器
 tests/                        引擎、Provider 与旧界面回归测试
 scripts/                      构建、测试、打包及版本验证
 docs/                         架构、格式、隐私及版本记录

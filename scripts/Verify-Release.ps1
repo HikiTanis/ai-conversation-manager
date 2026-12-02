@@ -41,7 +41,8 @@ if ($PackagePath) {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
         $required = @('conversation-manager-desktop.exe','Start.cmd','README.txt','LICENSE.txt',
             'engine/CodexConversationManager.exe','engine/CodexConversationManager.exe.config',
-            'engine/backend.cjs','engine/packages.cjs','engine/ZstdSharp.dll',
+            'engine/backend.cjs','engine/packages.cjs','engine/antigravity/backend.cjs','engine/antigravity/packages.cjs',
+            'engine/antigravity/operations.cjs','engine/antigravity/index-store.cjs','engine/antigravity/merge.cjs','engine/ZstdSharp.dll',
             'engine/System.Memory.dll','engine/System.Buffers.dll','engine/System.Numerics.Vectors.dll',
             'engine/System.Runtime.CompilerServices.Unsafe.dll','engine/System.Threading.Tasks.Extensions.dll',
             'engine/THIRD-PARTY-NOTICES.txt','engine/runtime/node.exe','engine/runtime/LICENSE-node.txt')
@@ -49,7 +50,7 @@ if ($PackagePath) {
             if ($entries -notcontains "$base/$file") { throw "Package is missing: $file" }
         }
         foreach ($entry in $entries) {
-            if (!$entry.StartsWith("$base/") -or $entry -match '(^|/)\.\.?(/|$)|\.(jsonl|zst|sqlite|sqlite3|pdb|codexchat|codexproject|dshchat|dshproject)$|(^|/)(node_modules|\.git|\.env)(/|$)') { throw "Unexpected private/development entry: $entry" }
+            if (!$entry.StartsWith("$base/") -or $entry -match '(^|/)\.\.?(/|$)|\.(jsonl|zst|sqlite|sqlite3|db|db-wal|db-shm|pb|pbtxt|pdb|codexchat|codexproject|dshchat|dshproject|agchat|agproject)$|(^|/)(node_modules|\.git|\.env)(/|$)') { throw "Unexpected private/development entry: $entry" }
         }
         $temp = Join-Path ([IO.Path]::GetTempPath()) ('aicm-version-' + [guid]::NewGuid().ToString('N') + '.exe')
         try {

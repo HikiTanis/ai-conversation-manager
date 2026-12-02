@@ -11,7 +11,7 @@ impl Drop for OperationGuard { fn drop(&mut self) { OPERATING.store(false, Order
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Operation { Backup, PackageInfo, Inspect, Import, Trash, Restore, Purge, TrashProject, PlanDelete, Delete, Archive, Unarchive, Recover, PlanRepair, Repair }
+enum Operation { Backup, PackageInfo, Inspect, Import, Trash, Restore, Purge, PlanTrashProject, TrashProject, PlanDelete, Delete, Archive, Unarchive, Recover, PlanRepair, Repair }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OperationRequest {
@@ -29,7 +29,7 @@ struct OperationRequest {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Provider { Codex, Dsh }
+enum Provider { Codex, Dsh, Antigravity }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Action { List, Preview, Storage }

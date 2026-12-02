@@ -2,7 +2,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "shortDescription": "Local conversation and project manager for Codex and DSH",
+    "shortDescription": "Local conversation and project manager for Codex, DeepSeek Harness and Antigravity",
     "resources": {
       "engine/": "engine/",
       "../../LICENSE": "LICENSE.txt",

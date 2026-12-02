@@ -47,6 +47,7 @@ if ($sdks) {
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
     Copy-Item -LiteralPath "$source/CodexConversationManager.xaml","$source/DialogTheme.xaml","$repoRoot/adapters/dsh/backend.cjs","$repoRoot/adapters/dsh/packages.cjs" -Destination $output -Force
     Copy-Item -LiteralPath "$source/assets" -Destination $output -Recurse -Force
+    Copy-Item -LiteralPath "$repoRoot/adapters/antigravity" -Destination $output -Recurse -Force
     Copy-Item -LiteralPath "$source/App.config" -Destination "$output/CodexConversationManager.exe.config" -Force
     Copy-Item -LiteralPath "$repoRoot/THIRD-PARTY-NOTICES.txt" -Destination $output -Force
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Language, Preview, Provider } from "./types";
+import { providerNames } from "./types";
 import { Button } from "./components/ui";
 
 export function ConversationView({
@@ -196,9 +197,9 @@ export function ConversationView({
                         ? t("你", "You")
                         : message.role === "notice"
                           ? t("提示", "Notice")
-                          : provider === "codex"
-                            ? "Codex"
-                            : "DeepSeek"}{" "}
+                          : provider === "dsh"
+                            ? "DeepSeek"
+                            : providerNames[provider]}{" "}
                       · {message.time}
                     </small>
                     <pre>{message.text}</pre>

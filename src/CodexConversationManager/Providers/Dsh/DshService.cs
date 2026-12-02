@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace CodexConversationManager;
@@ -29,46 +27,9 @@ internal sealed class DshImportResult { public string token { get; set; } public
 internal static class DshService
 {
     public static string Home { get; set; } = Path.GetFullPath(Environment.GetEnvironmentVariable("DSH_MANAGER_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh"));
-    private static string node;
-    public static T Call<T>(object request)
-    {
-        node ??= FindNode();
-        string body = JsonSerialization.NewSerializer().Serialize(request);
-        StringBuilder ascii = new StringBuilder();
-        foreach (char c in body) { if (c > 127) ascii.Append("\\u" + ((int)c).ToString("x4")); else ascii.Append(c); }
-        ProcessStartInfo info = new ProcessStartInfo(node, "\"" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "backend.cjs") + "\"")
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
-        };
-        using Process p = Process.Start(info);
-        Task<string> stdout = p.StandardOutput.ReadToEndAsync(), stderr = p.StandardError.ReadToEndAsync();
-        p.StandardInput.Write(ascii.ToString()); p.StandardInput.Close();
-        p.WaitForExit();
-        var serializer = JsonSerialization.NewSerializer();
-        Dictionary<string, object> response;
-        try { response = serializer.Deserialize<Dictionary<string, object>>(stdout.Result); }
-        catch { throw new InvalidOperationException("DSH 后端未返回有效结果：" + stderr.Result); }
-        if (response == null || !response.ContainsKey("ok")) throw new InvalidOperationException("DSH 后端未返回有效结果：" + stderr.Result);
-        if (!(bool)response["ok"]) throw new InvalidOperationException(Convert.ToString(response["error"]));
-        return serializer.Deserialize<T>(serializer.Serialize(response["result"]));
-    }
+    public static T Call<T>(object request) => NodeAdapter.Call<T>(request, "backend.cjs", "DSH");
     public static Task<T> CallAsync<T>(object request) => Task.Run(() => Call<T>(request));
     public static void EnsureClosed() => Call<object>(new { action = "offline", home = Home });
-    private static string FindNode()
-    {
-        var paths = new List<string> { Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime/node.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node.exe") };
-        paths.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => Path.Combine(s.Trim('"'), "node.exe")));
-        foreach (string p in paths.Where(File.Exists).Distinct()) {
-            try {
-                using Process process = Process.Start(new ProcessStartInfo(p, "-e \"process.exit(typeof require('node:zlib').zstdDecompressSync==='function'?0:1)\"") { UseShellExecute = false, CreateNoWindow = true });
-                if (process.WaitForExit(5000) && process.ExitCode == 0) return p;
-            } catch { }
-        }
-        throw new InvalidOperationException("未找到支持 Zstandard 的 Node.js。请安装 DSH 桌面端，或安装 Node.js 22.15+ / 24+。");
-    }
     public static ConversationReadResult ReadConversation(SessionInfo session)
     {
         var result = Call<DshMessages>(new { action = "preview", home = Home, id = session.ThreadId });
