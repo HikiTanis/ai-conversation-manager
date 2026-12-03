@@ -26,7 +26,7 @@ jobs:
         run: |
           rustup default stable-x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Validate stable tag
+      - name: Validate release tag
         shell: powershell
         run: |
           $version = [IO.File]::ReadAllText('VERSION').Trim()
@@ -35,24 +35,33 @@ jobs:
       - name: Build, test and package
         shell: powershell
         run: .\scripts\package.ps1 -SkipUiTests
-      - name: Publish stable release
+      - name: Publish release
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = [IO.File]::ReadAllText('VERSION').Trim()
+          $isPrerelease = $version.Contains('-')
           $tag = "v$version"
           $base = "release/v$version/AI-Conversation-Manager-$version-Windows-x64"
           $assets = @("$base-Setup.exe", "$base-Portable.zip", "release/v$version/SHA256SUMS.txt", "release/v$version/update.json")
           $notes = "docs/releases/v$version.md"
-          $title = "AI Conversation Manager v$version"
+          $title = if ($isPrerelease) { "PrismDeck v$version (Beta · AI Conversation Manager)" } else { "PrismDeck v$version (AI Conversation Manager)" }
           $releases = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (@($releases | Where-Object tagName -eq $tag).Count -gt 0) {
-            gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file $notes --title $title --draft=false --prerelease=false --latest
+            if ($isPrerelease) {
+              gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file $notes --title $title --draft=false --prerelease=true --latest=false
+            } else {
+              gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file $notes --title $title --draft=false --prerelease=false --latest
+            }
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --notes-file $notes --title $title --latest
+            if ($isPrerelease) {
+              gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --notes-file $notes --title $title --prerelease --latest=false
+            } else {
+              gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --notes-file $notes --title $title --latest
+            }
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

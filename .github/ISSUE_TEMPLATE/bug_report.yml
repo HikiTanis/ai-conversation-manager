@@ -6,29 +6,34 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not attach real backups, JSONL sessions, Codex databases, source files, prompts, usernames, paths, or secrets.
+        Do not attach real backups, JSONL/JSON sessions, SQLite databases, source files, prompts, usernames, paths, or secrets.
   - type: input
     id: version
     attributes:
       label: App version
-      placeholder: Version shown in the app
+      placeholder: e.g. 3.0.0-beta.1 or 2.2.1
     validations:
       required: true
   - type: dropdown
     id: provider
     attributes:
-      label: Selected provider
+      label: Affected harness / source
       options:
         - Codex
-        - DSH (DeepSeek Harness)
-        - Both / switching
+        - Google Antigravity
+        - DeepSeek Harness (DSH)
+        - OpenCode
+        - Claude Code
+        - Gemini CLI
+        - Multiple sources / Unified Vault
+        - Not harness-specific (UI, HUD, updater, etc.)
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Windows, desktop client, and Node.js versions (for DSH)
-      placeholder: Windows 11 24H2; Codex ...
+      label: Windows version and relevant client/CLI versions
+      placeholder: e.g. Windows 11 24H2; Codex CLI 0.148+, Antigravity 2.37.0, Claude Code ...
     validations:
       required: true
   - type: dropdown
@@ -36,13 +41,14 @@ body:
     attributes:
       label: Area
       options:
-        - Backup
-        - Import or restore
-        - Conversation viewing
-        - Archive filters or DSH archive actions
-        - Project or path reassociation
-        - Trash, deletion, or sidebar repair
-        - Language or UI
+        - Live Cockpit / Telemetry / Quotas
+        - Usage History / Charts / Heatmap
+        - Unified Vault / Project Grouping / Multi-source selection
+        - Backup / Import / Project restore
+        - Deletion / Trash / Recovery / Repair
+        - Conversation preview / Markdown / Search (FTS5)
+        - Liquid Glass UI / Floating HUD / Tray Popover / Taskbar Widget
+        - In-app updater / Offline mode
         - Build or packaging
     validations:
       required: true

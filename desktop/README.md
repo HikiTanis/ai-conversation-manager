@@ -1,6 +1,6 @@
-# AI Conversation Manager 2.0.0 · 桌面开发
+# PrismDeck (AI Conversation Manager v3.0) · 桌面开发说明
 
-本目录是正式桌面应用：React + TypeScript 界面、Tauri + Rust 宿主。用户文档见 [中文首页](../README.md)，技术架构见 [架构说明](../docs/ARCHITECTURE.md)。
+本目录是 **PrismDeck（原 AI Conversation Manager）** 正式桌面应用：React 19 + TypeScript 液态玻璃界面、Tauri 2 + Rust 遥测与宿主内核。用户文档见 [中文首页](../README.md)，整体架构见 [架构说明](../docs/ARCHITECTURE.md)。
 
 ## 开发环境
 
@@ -9,16 +9,16 @@ Windows x64、Node.js 24、.NET SDK 8、Rust stable MSVC、Microsoft C++ Build T
 在仓库根目录运行：
 
 ```powershell
-# 构建界面、引擎与桌面程序，运行前端／桥接／Rust 测试
+# 构建界面、兼容引擎与桌面程序，并运行前端／桥接／Rust／更新器冒烟测试
 .\desktop\scripts\build.ps1
 
-# 完整正式发行检查，含中英文引擎自检、DSH 回归、安装与便携打包
+# 完整发布级构建、全量测试与 NSIS/Portable 打包校验（无交互桌面的 CI 使用 -SkipUiTests）
 .\scripts\package.ps1 -SkipUiTests
 ```
 
-无交互桌面的 CI 跳过旧 WPF 窗口截图测试。需要验证保留的 WPF 窗口时可省略 SkipUiTests。桌面可运行目录在 `artifacts/desktop/`，发行文件在 `release/v2.0.0/`。仓库根 `VERSION` 与 npm、Cargo、Tauri 版本必须一致。
+桌面可运行目录输出在 `artifacts/desktop/`，发行文件输出在 `release/v<version>/`。仓库根 `VERSION` 必须与 `desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/Cargo.lock`、`desktop/src-tauri/tauri.conf.json` 完全一致。
 
-在 desktop 目录开发：
+在 `desktop/` 目录日常开发：
 
 ```powershell
 npm ci
@@ -26,36 +26,43 @@ npm run prepare:engine
 npm run desktop:dev
 ```
 
-浏览器演示：`npm run dev`，使用明确标记的合成数据，不读取真实本机对话。
+浏览器纯前端演示：`npm run dev`（使用 [demo.ts](src/demo.ts) 合成数据，不读取本机真实对话）。
 
 ## 验证命令
 
 ```powershell
+# 在 desktop/ 目录运行
 npm run build
 npm test
 npm run test:bridge
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-`test:bridge` 使用隔离合成目录，验证三种数据源的备份、导入、删除与恢复。Antigravity 用例还覆盖同 ID 历史前进、分叉拒绝、原生索引和项目目录身份核验。Codex 和 DSH 另有独立副本及 Zstandard 回归。
+- `npm test`（Vitest + Testing Library）：覆盖统一跨软件对话库分组/筛选/勾选、跨来源分组备份/删除及失败组重试、实时驾驶舱数据一致性与跳转返回、1:1 用量历史图表与热力图联动、实时流隔离以及软件更新交互。
+- `npm run test:bridge`：使用隔离合成目录，验证 Codex、DSH、Antigravity 的备份、导入、删除、恢复、Zstandard 与短路径回归。
+- `cargo test --locked`：验证 Rust 遥测统计、项目归因、历史聚合、FTS5 索引、动态 Harness 注册表与更新器安全校验（含预发布版本比较）。
 
-## 模块
+## 目录与核心模块
 
-- `src/App.tsx`：项目与对话工作区、Provider 状态、维护与预览入口。
-- `src/ConversationView.tsx`：连续虚拟滚动、完整数字导航、提问／回答悬停摘录、页面工作集。
-- `src/Operations.tsx`：备份、导入、删除、回收站与恢复流程。
-- `src/components/`、`src/tokens.css`、`src/style.css`：统一组件与视觉变量。
-- `src-tauri/src/main.rs`：类型化 IPC、只读／操作命令白名单、进程隔离及关闭保护。
-- `../src/CodexConversationManager/Providers/DesktopReadBridge.cs`：目录、预览、统计读取。
-- `DesktopPreviewCache.cs`：源指纹、消息偏移、导航与跨进程缓存。
-- `DesktopOperations.cs`／`DesktopPackages.cs`：复用 C# 及 Node 存储与事务。
-
-读取缓存时只接受数据根内的既有源路径，并结合 Provider、项目、会话及文件指纹查找；未命中时重新通过目录定位。源变化后不混用不同快照。20 条为传输页大小，正文按需自动加载，单条消息超过 100,000 字符时标记截断。
+- **前端 (`desktop/src/`)**
+  - `App.tsx`：极简导航、并发加载全部 6 大 Harness、统一对话库工作区、精确跳转与状态保留。
+  - `unifiedVault.ts`：按规范化工作区路径聚合跨软件项目、复合会话标识与跨来源选中汇总。
+  - `CockpitView.tsx`：图形化实时驾驶舱（速度表盘、实时曲线、同心缓存环、多源占比与额度弧、项目排行、活跃脉冲）。
+  - `UsageHistoryView.tsx`：`ResizeObserver` 1:1 复合柱线图、联动每日热力图、模型占比环图、推理强度分布与 CSV 导出。
+  - `Operations.tsx`：独立「备份所选对话…」与「备份整个项目及文件…」、多来源分组备份/删除/归档与仅重试失败组。
+  - `ConversationView.tsx` & `components/MarkdownText.tsx`：虚拟滚动连续阅读、数字导航、安全 Markdown 排版与 `.md` 导出。
+  - `SearchAndPrivacyView.tsx`：跨 6 源 FTS5 搜索（`Ctrl+K`）、离线开关、玻璃外观设置与来源目录管理。
+  - `PopoverView.tsx`、`OrbHudView.tsx`、`HudView.tsx`、`TaskbarWidgetView.tsx`、`liveTelemetry.tsx`：实时订阅上下文与悬浮/托盘/任务栏多窗口界面。
+- **Rust 宿主 (`desktop/src-tauri/src/`)**
+  - `main.rs`：类型化 IPC、命令白名单、进程隔离、操作锁与关闭保护。
+  - `harnesses.rs` / `telemetry.rs` / `opencode_live.rs`：6 大 Harness 注册表、本地遥测与 OpenCode 实时流。
+  - `history.rs` / `report_cache.rs` / `search_index.rs`：全历史聚合、缓存与本地 SQLite FTS5 搜索索引。
+  - `window_shell.rs` / `updater.rs`：Windows Acrylic/Mica 材质、托盘与多窗口管理、SHA-256 校验更新器。
+- **兼容写入引擎 (`src/CodexConversationManager/` & `adapters/`)**
+  - `DesktopReadBridge.cs` / `DesktopPreviewCache.cs` / `DesktopOperations.cs` / `DesktopPackages.cs`：复用经验证的 C# Codex 与 Node DSH/Antigravity 存储事务。
 
 ## 打包
 
-`desktop/scripts/package.ps1` 生成 NSIS 安装包、便携 ZIP 与 SHA-256 文件，附带 Node.js、C# 引擎依赖及许可证。已有最新正式构建可传 `-SkipBuild`；可用 `-NodePath` 指定支持 Zstandard 的 x64 Node。
+`desktop/scripts/package.ps1` 生成 NSIS 安装包（`PrismDeck`）、便携 ZIP、`SHA256SUMS.txt` 与 `update.json`（自动识别语义化预发布并标记 `prerelease: true`），附带 Node.js 运行时、C# 引擎依赖与全部第三方许可证。已有最新构建可传 `-SkipBuild`。
 
-默认正式入口为根目录 `scripts/package.ps1`，它还运行发布验证。不得把 `engine/`、`target/`、`dist/` 或真实缓存提交到 Git。
-
-旧 UI 的逐项映射见 [核对表](../docs/DESKTOP-PARITY-AUDIT.md)。仍保留的功能边界见中文首页；目前没有跨平台包，存储层也未全部改为 Rust。
+默认正式打包入口为仓库根目录 `scripts/package.ps1`。切勿将 `engine/`、`target/`、`dist/`、`release/` 或真实本地数据提交到 Git。

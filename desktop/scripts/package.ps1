@@ -64,7 +64,8 @@ $updateAssets = foreach ($file in @($setup, $zip)) {
         digest = 'sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 }
-$updateManifest = @{tag_name="v$version"; draft=$false; prerelease=$false; body=$notes; published_at=[DateTime]::UtcNow.ToString('o'); assets=@($updateAssets)} | ConvertTo-Json -Depth 6
+$isPrerelease = $version.Contains('-')
+$updateManifest = @{tag_name="v$version"; draft=$false; prerelease=$isPrerelease; body=$notes; published_at=[DateTime]::UtcNow.ToString('o'); assets=@($updateAssets)} | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText((Join-Path $releaseRoot 'update.json'), $updateManifest, [Text.UTF8Encoding]::new($false))
 # Only delete the freshly generated staging folder inside this release directory.
 $resolvedStage = [IO.Path]::GetFullPath($stage)

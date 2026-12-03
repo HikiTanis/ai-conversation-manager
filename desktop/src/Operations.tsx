@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Button, Card, Dialog, Input, Select } from "./components/ui";
-import { formatBytes, providerNames } from "./types";
+import { formatBytes, providerColors, providerNames } from "./types";
+import { writableProviders, type OperationGroup } from "./unifiedVault";
 import type {
   Catalog,
   Gateway,
@@ -23,7 +24,41 @@ export type Command = {
     | "recover";
   ids: string[];
   batch?: boolean;
+  provider?: Provider;
+  home?: string;
+  initialFiles?: boolean;
+  initialProjectIds?: string[];
+  groups?: OperationGroup[];
 };
+
+type MultiBackupRow = {
+  group: OperationGroup;
+  output: string;
+  status: "pending" | "running" | "done" | "error";
+  message: string;
+};
+
+type MultiDeleteRow = {
+  group: OperationGroup;
+  plan: DeletePlan | null;
+  status: "pending" | "planned" | "running" | "done" | "error";
+  message: string;
+};
+
+function detectProviderFromPackagePath(path: string): Provider | null {
+  const low = path.trim().toLocaleLowerCase();
+  if (low.endsWith(".agchat") || low.endsWith(".agproject")) return "antigravity";
+  if (low.endsWith(".dshchat") || low.endsWith(".dshproject")) return "dsh";
+  if (
+    low.endsWith(".codexchat") ||
+    low.endsWith(".codexproject") ||
+    low.endsWith(".codexpack") ||
+    low.endsWith(".codexbundle")
+  )
+    return "codex";
+  return null;
+}
+
 type TrashItem = {
   id: string;
   title: string;
@@ -56,11 +91,13 @@ type Props = {
   demo: boolean;
   page: string;
   catalog: Catalog | null;
+  catalogs?: Partial<Record<Provider, Catalog>>;
+  onProviderChange?: (provider: Provider) => void;
   command: Command | null;
   clearCommand: () => void;
   onRefresh: () => void;
   onBusy: (value: boolean) => void;
-  onFocusSession: (id: string) => void;
+  onFocusSession: (id: string, provider?: Provider) => void;
 };
 
 export function Operations({
@@ -71,6 +108,8 @@ export function Operations({
   demo,
   page,
   catalog,
+  catalogs,
+  onProviderChange,
   command,
   clearCommand,
   onRefresh,
@@ -78,7 +117,13 @@ export function Operations({
   onFocusSession,
 }: Props) {
   const t = (zh: string, en: string) => (lang === "zh" ? zh : en);
-  const antigravity = provider === "antigravity";
+  const [active, setActive] = useState<Command | null>(null);
+  const effectiveProvider: Provider = active?.provider ?? provider;
+  const effectiveCatalog: Catalog | null =
+    catalogs?.[effectiveProvider] ?? catalog;
+  const effectiveHome: string =
+    active?.home ?? effectiveCatalog?.home ?? home;
+  const antigravity = effectiveProvider === "antigravity";
   const [files, setFiles] = useState(false),
     [output, setOutput] = useState("");
   const [projects, setProjects] = useState<string[]>([]);
@@ -95,7 +140,6 @@ export function Operations({
     [restoreFiles, setRestoreFiles] = useState(false);
   const [mode, setMode] = useState<"merge" | "copy">("merge"),
     [conflict, setConflict] = useState<"empty" | "skip" | "overwrite">("empty");
-  const [active, setActive] = useState<Command | null>(null);
   const [running, setRunning] = useState(false),
     [log, setLog] = useState(""),
     [error, setError] = useState("");
@@ -105,6 +149,8 @@ export function Operations({
     [projectMode, setProjectMode] = useState<"none" | "recycle" | "permanent">(
       "none",
     );
+  const [multiBackupRows, setMultiBackupRows] = useState<MultiBackupRow[]>([]);
+  const [multiDeleteRows, setMultiDeleteRows] = useState<MultiDeleteRow[]>([]);
   const [confirmation, setConfirmation] = useState<{
     description: string;
     request: Partial<OperationRequest> & { action: OperationAction };
@@ -113,9 +159,13 @@ export function Operations({
   const dialog = useRef<HTMLDialogElement>(null),
     locked = useRef(false);
   const unavailable = demo || !gateway.operate;
-  const base = { provider, home, language: lang };
+  const base = { provider: effectiveProvider, home: effectiveHome, language: lang };
+  const isMultiBackup =
+    active?.action === "backup" && multiBackupRows.length > 1;
+  const isMultiDelete =
+    active?.action === "delete" && multiDeleteRows.length > 1;
   const allowedProjects =
-    catalog?.projects.filter((p) =>
+    effectiveCatalog?.projects.filter((p) =>
       files
         ? p.canBackupFiles !== false && p.sessions.some((s) => !s.subagent)
         : p.sessions.some((s) => !s.subagent),
@@ -124,7 +174,7 @@ export function Operations({
     allowedProjects.some((p) => p.id === id),
   );
   const backupScope =
-    catalog?.projects.flatMap((p) =>
+    effectiveCatalog?.projects.flatMap((p) =>
       p.sessions.filter((s) =>
         files
           ? selectedProjects.includes(p.id)
@@ -146,14 +196,14 @@ export function Operations({
   }
   const deleteNames = expectedNames(plan?.paths || []);
   const deletingSessions =
-    catalog?.projects
+    effectiveCatalog?.projects
       .flatMap((p) => p.sessions)
       .filter((s) => active?.ids.includes(s.id)) || [];
   const canProcessProject =
     deletingSessions.length > 0 &&
     deletingSessions.every((s) => !s.subagent) &&
     ((!active?.batch && !antigravity) ||
-      (catalog?.projects
+      (effectiveCatalog?.projects
         .filter((p) => p.sessions.some((s) => active?.ids.includes(s.id)))
         .every(
           (p) =>
@@ -172,6 +222,8 @@ export function Operations({
     setActive(null);
     setConfirmation(null);
     setPlan(null);
+    setMultiBackupRows([]);
+    setMultiDeleteRows([]);
     setProjectConfirmation("");
     setRepairBlocked([]);
   }
@@ -253,14 +305,8 @@ export function Operations({
     }
   }
   useEffect(() => {
-    setProjects([]);
-    setOutput("");
-    setPackage("");
-    setTarget("");
-    setLog("");
-    setError("");
-    close();
-  }, [provider, home]);
+    setMap(provider !== "antigravity");
+  }, [provider]);
   useEffect(() => {
     let current = true;
     setSummary(null);
@@ -275,6 +321,8 @@ export function Operations({
     const timer = setTimeout(() => {
       call<PackageSummary>({
         action: "packageInfo",
+        provider,
+        home: catalogs?.[provider]?.home ?? home,
         package: packagePath.trim(),
       })
         .then((info) => {
@@ -297,8 +345,16 @@ export function Operations({
       clearTimeout(timer);
     };
   }, [packagePath, provider, home, unavailable]);
-  function maintenance(action: "repair" | "recover") {
-    setActive(null);
+  function maintenance(
+    action: "repair" | "recover",
+    overrideProvider?: Provider,
+    overrideHome?: string,
+  ) {
+    const targetProv = overrideProvider ?? effectiveProvider;
+    const targetHome =
+      overrideHome ?? catalogs?.[targetProv]?.home ?? effectiveHome;
+    const isAg = targetProv === "antigravity";
+    setActive({ action, ids: [], provider: targetProv, home: targetHome });
     setTrash(null);
     setLog("");
     setError("");
@@ -307,54 +363,312 @@ export function Operations({
     if (action === "recover") {
       setConfirmation({
         description: t(
-          `退出 ${providerNames[provider]} 后恢复中断的管理器操作。`,
-          `Close ${providerNames[provider]}, then recover interrupted manager operations.`,
+          `退出 ${providerNames[targetProv]} 后恢复中断的管理器操作。`,
+          `Close ${providerNames[targetProv]}, then recover interrupted manager operations.`,
         ),
-        request: { action: "recover" },
+        request: { action: "recover", provider: targetProv, home: targetHome },
       });
       show();
     } else
-      void run<RepairPlan>({ action: "planRepair" }, (result) => {
-        setRepairBlocked(result.blocked || []);
-        if (result.diagnostic) {
-          setLog(result.diagnostic);
-          if (!antigravity || !result.ids.length) return;
-        }
-        if (
-          !result.ids.length &&
-          !result.snapshotCount &&
-          !result.cacheCleanup
-        ) {
-          setLog(
-            t(
-              "未发现可直接修复的侧栏残留或遗留快照。",
-              "No sidebar entries or legacy snapshots can be repaired directly.",
-            ),
+      void run<RepairPlan>(
+        { action: "planRepair", provider: targetProv, home: targetHome },
+        (result) => {
+          setRepairBlocked(result.blocked || []);
+          if (result.diagnostic) {
+            setLog(result.diagnostic);
+            if (!isAg || !result.ids.length) return;
+          }
+          if (
+            !result.ids.length &&
+            !result.snapshotCount &&
+            !result.cacheCleanup
+          ) {
+            setLog(
+              t(
+                "未发现可直接修复的侧栏残留或遗留快照。",
+                "No sidebar entries or legacy snapshots can be repaired directly.",
+              ),
+            );
+            return;
+          }
+          setConfirmation({
+            description:
+              t(
+                "修复以下无效侧栏记录：\n",
+                "Repair these stale sidebar entries:\n",
+              ) +
+              result.ids.join("\n") +
+              (result.snapshotCount
+                ? t(
+                    `\n整理 ${result.snapshotCount} 个遗留事务快照：每组保留一份到软件回收站，清理重复副本。`,
+                    `\nProcess ${result.snapshotCount} legacy transaction snapshots: keep one per group in app trash and remove redundant copies.`,
+                  )
+                : "") +
+              (result.cacheCleanup
+                ? t(
+                    "\n刷新已完成修复的桌面缓存。",
+                    "\nRefresh desktop caches for completed repairs.",
+                  )
+                : ""),
+            request: {
+              action: "repair",
+              provider: targetProv,
+              home: targetHome,
+              token: result.token,
+            },
+          });
+        },
+      );
+  }
+  async function runMultiBackup() {
+    if (locked.current) return;
+    locked.current = true;
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    setLog("");
+    let rows = [...multiBackupRows];
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.status === "done") continue;
+        rows = rows.map((r, idx) =>
+          idx === i ? { ...r, status: "running", message: "" } : r,
+        );
+        setMultiBackupRows(rows);
+        try {
+          const res = await call<{ message?: string }>({
+            action: "backup",
+            provider: row.group.provider,
+            home: row.group.home,
+            ids: row.group.ids,
+            projectIds: [],
+            includeFiles: false,
+            output: row.output,
+          });
+          rows = rows.map((r, idx) =>
+            idx === i
+              ? {
+                  ...r,
+                  status: "done",
+                  message: res.message || t("备份完成", "Backup done"),
+                }
+              : r,
           );
-          return;
+          setMultiBackupRows(rows);
+        } catch (e) {
+          rows = rows.map((r, idx) =>
+            idx === i ? { ...r, status: "error", message: String(e) } : r,
+          );
+          setMultiBackupRows(rows);
         }
-        setConfirmation({
-          description:
-            t(
-              "修复以下无效侧栏记录：\n",
-              "Repair these stale sidebar entries:\n",
-            ) +
-            result.ids.join("\n") +
-            (result.snapshotCount
-              ? t(
-                  `\n整理 ${result.snapshotCount} 个遗留事务快照：每组保留一份到软件回收站，清理重复副本。`,
-                  `\nProcess ${result.snapshotCount} legacy transaction snapshots: keep one per group in app trash and remove redundant copies.`,
-                )
-              : "") +
-            (result.cacheCleanup
-              ? t(
-                  "\n刷新已完成修复的桌面缓存。",
-                  "\nRefresh desktop caches for completed repairs.",
-                )
-              : ""),
-          request: { action: "repair", token: result.token },
-        });
+      }
+      const failed = rows.filter((r) => r.status === "error").length;
+      const done = rows.filter((r) => r.status === "done").length;
+      if (failed === 0) {
+        setLog(
+          t(
+            `全部 ${done} 个来源备份包均已生成完成。`,
+            `All ${done} provider backup packages completed.`,
+          ),
+        );
+      } else {
+        setError(
+          t(
+            `${done} 组已完成，${failed} 组失败；点击「重试失败组」仅重跑失败来源。`,
+            `${done} succeeded, ${failed} failed; retry runs only failed groups.`,
+          ),
+        );
+      }
+    } finally {
+      locked.current = false;
+      setRunning(false);
+      onBusy(false);
+    }
+  }
+  async function planMultiDeleteGroup(index: number) {
+    if (locked.current) return;
+    locked.current = true;
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    try {
+      const targetRow = multiDeleteRows[index];
+      if (!targetRow || targetRow.status === "done") return;
+      const res = await call<DeletePlan>({
+        action: "planDelete",
+        provider: targetRow.group.provider,
+        home: targetRow.group.home,
+        ids: targetRow.group.ids,
+        batch: true,
+        permanent,
+        projectMode: "none",
       });
+      setMultiDeleteRows((old) =>
+        old.map((r, idx) =>
+          idx === index ? { ...r, plan: res, status: "planned", message: "" } : r,
+        ),
+      );
+    } catch (e) {
+      setMultiDeleteRows((old) =>
+        old.map((r, idx) =>
+          idx === index ? { ...r, status: "error", message: String(e) } : r,
+        ),
+      );
+    } finally {
+      locked.current = false;
+      setRunning(false);
+      onBusy(false);
+    }
+  }
+  async function planAllMultiDelete() {
+    if (locked.current) return;
+    locked.current = true;
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    let rows = [...multiDeleteRows];
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].status === "done" || rows[i].status === "planned") continue;
+        try {
+          const res = await call<DeletePlan>({
+            action: "planDelete",
+            provider: rows[i].group.provider,
+            home: rows[i].group.home,
+            ids: rows[i].group.ids,
+            batch: true,
+            permanent,
+            projectMode: "none",
+          });
+          rows = rows.map((r, idx) =>
+            idx === i ? { ...r, plan: res, status: "planned", message: "" } : r,
+          );
+          setMultiDeleteRows(rows);
+        } catch (e) {
+          rows = rows.map((r, idx) =>
+            idx === i ? { ...r, status: "error", message: String(e) } : r,
+          );
+          setMultiDeleteRows(rows);
+        }
+      }
+    } finally {
+      locked.current = false;
+      setRunning(false);
+      onBusy(false);
+    }
+  }
+  async function executeMultiDelete() {
+    if (locked.current) return;
+    locked.current = true;
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    setLog("");
+    let rows = [...multiDeleteRows];
+    let anyChanged = false;
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.status === "done" || !row.plan) continue;
+        rows = rows.map((r, idx) =>
+          idx === i ? { ...r, status: "running", message: "" } : r,
+        );
+        setMultiDeleteRows(rows);
+        try {
+          const res = await call<{ message?: string }>({
+            action: "delete",
+            provider: row.group.provider,
+            home: row.group.home,
+            ids: row.group.ids,
+            batch: true,
+            permanent,
+            projectMode: "none",
+            projectConfirmation: "",
+            token: row.plan.token,
+          });
+          anyChanged = true;
+          rows = rows.map((r, idx) =>
+            idx === i
+              ? {
+                  ...r,
+                  status: "done",
+                  message: res.message || t("已完成", "Completed"),
+                }
+              : r,
+          );
+          setMultiDeleteRows(rows);
+        } catch (e) {
+          rows = rows.map((r, idx) =>
+            idx === i
+              ? { ...r, status: "error", plan: null, message: String(e) }
+              : r,
+          );
+          setMultiDeleteRows(rows);
+        }
+      }
+      const failed = rows.filter((r) => r.status === "error").length;
+      const done = rows.filter((r) => r.status === "done").length;
+      if (failed === 0 && done === rows.length) {
+        setLog(
+          t(
+            `全部 ${done} 个来源的删除操作已完成（共享项目目录已保留）。`,
+            `All ${done} provider deletions completed (shared project folders kept).`,
+          ),
+        );
+      } else if (failed > 0) {
+        setError(
+          t(
+            `${done} 组已完成，${failed} 组失败；请重新核对失败组范围后仅重试失败组。`,
+            `${done} succeeded, ${failed} failed; re-review failed groups and retry only failed ones.`,
+          ),
+        );
+      }
+    } finally {
+      if (anyChanged) onRefresh();
+      locked.current = false;
+      setRunning(false);
+      onBusy(false);
+    }
+  }
+  async function runMultiArchive(
+    action: "archive" | "unarchive",
+    groups: OperationGroup[],
+  ) {
+    if (locked.current) return;
+    locked.current = true;
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    setLog("");
+    const msgs: string[] = [];
+    const errs: string[] = [];
+    try {
+      for (const g of groups) {
+        try {
+          const res = await call<{ message?: string }>({
+            action,
+            provider: g.provider,
+            home: g.home,
+            ids: g.ids,
+          });
+          msgs.push(
+            `${providerNames[g.provider]}: ${res.message || t("完成", "Done")}`,
+          );
+        } catch (e) {
+          errs.push(`${providerNames[g.provider]}: ${String(e)}`);
+        }
+      }
+      if (msgs.length) setLog(msgs.join("\n"));
+      if (errs.length) setError(errs.join("\n"));
+      setConfirmation(null);
+      setActive(null);
+      onRefresh();
+    } finally {
+      locked.current = false;
+      setRunning(false);
+      onBusy(false);
+    }
   }
   useEffect(() => {
     if (!command) return;
@@ -364,43 +678,119 @@ export function Operations({
     setError("");
     setTrash(null);
     setPlan(null);
+    setMultiBackupRows([]);
+    setMultiDeleteRows([]);
     setProjectConfirmation("");
     setRepairBlocked([]);
     setPermanent(false);
     setProjectMode("none");
     setConfirmation(null);
-    setActive(next);
+
+    const groups = next.groups && next.groups.length > 0 ? next.groups : null;
+    if (next.action === "backup" && groups && groups.length > 1) {
+      setActive(next);
+      setMultiBackupRows(
+        groups.map((g) => ({
+          group: g,
+          output: "",
+          status: "pending",
+          message: "",
+        })),
+      );
+      show();
+      return;
+    }
+    if (next.action === "delete" && groups && groups.length > 1) {
+      setActive(next);
+      setMultiDeleteRows(
+        groups.map((g) => ({
+          group: g,
+          plan: null,
+          status: "pending",
+          message: "",
+        })),
+      );
+      show();
+      return;
+    }
+    if (
+      (next.action === "archive" || next.action === "unarchive") &&
+      groups &&
+      groups.length > 1
+    ) {
+      setActive(next);
+      const summaryLines = groups
+        .map((g) => `${providerNames[g.provider]} (${g.ids.length})`)
+        .join(" · ");
+      setConfirmation({
+        description: t(
+          `按来源分组更新归档状态：${summaryLines}。请先退出相关客户端。`,
+          `Update archive status by source: ${summaryLines}. Close the target clients first.`,
+        ),
+        request: { action: next.action, ids: next.ids },
+      });
+      show();
+      return;
+    }
+
+    const singleGroup = groups?.[0];
+    const resolvedProvider =
+      singleGroup?.provider ?? next.provider ?? provider;
+    const resolvedHome =
+      singleGroup?.home ??
+      next.home ??
+      catalogs?.[resolvedProvider]?.home ??
+      home;
+    const resolvedIds = singleGroup?.ids ?? next.ids;
+    const resolvedCmd: Command = {
+      ...next,
+      provider: resolvedProvider,
+      home: resolvedHome,
+      ids: resolvedIds,
+    };
+    setActive(resolvedCmd);
     if (next.action === "backup") {
-      setProjects([]);
-      setFiles(false);
+      setProjects(next.initialProjectIds ? [...next.initialProjectIds] : []);
+      setFiles(Boolean(next.initialFiles));
       setOutput("");
     }
     show();
     if (next.action === "repair" || next.action === "recover") {
-      maintenance(next.action);
+      maintenance(next.action, resolvedProvider, resolvedHome);
       return;
     }
     if (next.action === "trash")
-      void run<{ items: TrashItem[] }>({ action: "trash" }, (value) =>
-        setTrash(value.items),
+      void run<{ items: TrashItem[] }>(
+        { action: "trash", provider: resolvedProvider, home: resolvedHome },
+        (value) => setTrash(value.items),
       );
     if (next.action === "archive" || next.action === "unarchive")
       setConfirmation({
         description: t(
-          `更新所选 ${next.ids.length} 条对话的归档状态。请先退出 ${providerNames[provider]}。`,
-          `Update archive status for ${next.ids.length} selected conversations. Close ${providerNames[provider]} first.`,
+          `更新所选 ${resolvedIds.length} 条对话的归档状态。请先退出 ${providerNames[resolvedProvider]}。`,
+          `Update archive status for ${resolvedIds.length} selected conversations. Close ${providerNames[resolvedProvider]} first.`,
         ),
-        request: { action: next.action, ids: next.ids },
+        request: {
+          action: next.action,
+          provider: resolvedProvider,
+          home: resolvedHome,
+          ids: resolvedIds,
+        },
       });
   }, [command]);
-  async function pick(kind: "output" | "package" | "target") {
+  async function pick(
+    kind: "output" | "package" | "target",
+    overrideProvider?: Provider,
+    onPicked?: (val: string) => void,
+  ) {
     try {
-      const prefix = antigravity ? "ag" : provider;
-      const extension = prefix + (files ? "project" : "chat");
+      const targetProv = overrideProvider ?? effectiveProvider;
+      const prefix = targetProv === "antigravity" ? "ag" : targetProv;
+      const extension = prefix + (files && !overrideProvider ? "project" : "chat");
       const value =
         kind === "output"
           ? await save({
-              defaultPath: `backup-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`,
+              defaultPath: `backup-${prefix}-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`,
               filters: [
                 { name: t("备份包", "Backup"), extensions: [extension] },
               ],
@@ -413,25 +803,33 @@ export function Operations({
                   ? [
                       {
                         name: t("备份包", "Backup"),
-                        extensions:
-                          provider === "codex"
-                            ? [
-                                "codexchat",
-                                "codexproject",
-                                "codexpack",
-                                "codexbundle",
-                              ]
-                            : [prefix + "chat", prefix + "project"],
+                        extensions: [
+                          "codexchat",
+                          "codexproject",
+                          "codexpack",
+                          "codexbundle",
+                          "agchat",
+                          "agproject",
+                          "dshchat",
+                          "dshproject",
+                        ],
                       },
                     ]
                   : undefined,
             });
-      if (typeof value === "string")
-        (kind === "output"
-          ? setOutput
-          : kind === "package"
-            ? setPackage
-            : setTarget)(value);
+      if (typeof value === "string") {
+        if (onPicked) {
+          onPicked(value);
+        } else if (kind === "output") {
+          setOutput(value);
+        } else if (kind === "package") {
+          setPackage(value);
+          const detected = detectProviderFromPackagePath(value);
+          if (detected && detected !== provider) onProviderChange?.(detected);
+        } else {
+          setTarget(value);
+        }
+      }
     } catch (e) {
       setError(String(e));
       show();
@@ -513,10 +911,29 @@ export function Operations({
               <h2>{t("让备份回到工作区", "Bring your work back")}</h2>
               <p className="muted">
                 {t(
-                  "选择备份包，确认内容与目标位置，再开始导入。",
-                  "Choose a backup, review its contents and destination, then import.",
+                  "选择备份包后会自动按后缀识别来源，也可以手动切换目标客户端。",
+                  "Package extensions auto-detect the target harness, or switch manually below.",
                 )}
               </p>
+            </div>
+            <div className="row import-provider-row">
+              <span className="muted">{t("目标客户端", "Target harness")}</span>
+              <div className="segmented">
+                {writableProviders.map((p) => (
+                  <Button
+                    key={p}
+                    aria-pressed={provider === p}
+                    disabled={running}
+                    onClick={() => onProviderChange?.(p)}
+                  >
+                    <i
+                      className="dot"
+                      style={{ backgroundColor: providerColors[p] }}
+                    />
+                    {providerNames[p]}
+                  </Button>
+                ))}
+              </div>
             </div>
             <span className="section-label">
               {t("01 · 选择备份", "01 · Choose a backup")}
@@ -528,7 +945,13 @@ export function Operations({
                   aria-label={t("备份包", "Backup package")}
                   value={packagePath}
                   disabled={running}
-                  onChange={(e) => setPackage(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setPackage(nextVal);
+                    const detected = detectProviderFromPackagePath(nextVal);
+                    if (detected && detected !== provider)
+                      onProviderChange?.(detected);
+                  }}
                 />
                 <Button
                   disabled={unavailable || running}
@@ -758,15 +1181,68 @@ export function Operations({
         }}
       >
         <div className="dialog-heading">
-          <h2 id="operation-title">
-            {active?.action === "backup"
-              ? t("创建备份", "Create backup")
-              : active?.action === "delete"
-                ? t("删除确认", "Confirm deletion")
-                : active?.action === "trash"
-                  ? t("回收站", "Trash")
-                  : t("操作详情", "Operation details")}
-          </h2>
+          <div>
+            <h2 id="operation-title">
+              {active?.action === "backup"
+                ? isMultiBackup
+                  ? t("按来源分组创建备份", "Grouped backup by source")
+                  : t("创建备份", "Create backup")
+                : active?.action === "delete"
+                  ? isMultiDelete
+                    ? t("逐来源删除确认", "Grouped deletion confirmation")
+                    : t("删除确认", "Confirm deletion")
+                  : active?.action === "trash"
+                    ? t("回收站", "Trash")
+                    : t("操作详情", "Operation details")}
+            </h2>
+            {(active?.action === "trash" ||
+              active?.action === "repair" ||
+              active?.action === "recover") && (
+              <div className="segmented dialog-prov-tabs" style={{ marginTop: 8 }}>
+                {writableProviders
+                  .filter((p) =>
+                    active.action === "repair"
+                      ? p !== "dsh"
+                      : active.action === "recover"
+                        ? p !== "codex"
+                        : true,
+                  )
+                  .map((p) => (
+                    <Button
+                      key={p}
+                      aria-pressed={effectiveProvider === p}
+                      disabled={running}
+                      onClick={() => {
+                        onProviderChange?.(p);
+                        const nextHome = catalogs?.[p]?.home ?? "";
+                        if (active.action === "trash") {
+                          setActive({
+                            action: "trash",
+                            ids: [],
+                            provider: p,
+                            home: nextHome,
+                          });
+                          setTrash(null);
+                          setConfirmation(null);
+                          void run<{ items: TrashItem[] }>(
+                            { action: "trash", provider: p, home: nextHome },
+                            (value) => setTrash(value.items),
+                          );
+                        } else {
+                          maintenance(active.action as "repair" | "recover", p, nextHome);
+                        }
+                      }}
+                    >
+                      <i
+                        className="dot"
+                        style={{ backgroundColor: providerColors[p] }}
+                      />
+                      {providerNames[p]}
+                    </Button>
+                  ))}
+              </div>
+            )}
+          </div>
           <Button
             disabled={running}
             onClick={close}
@@ -808,7 +1284,7 @@ export function Operations({
                   disabled={running}
                   onClick={() => {
                     close();
-                    onFocusSession(item.id);
+                    onFocusSession(item.id, effectiveProvider);
                   }}
                 >
                   {t("定位子代理", "Locate subagent")}
@@ -817,11 +1293,120 @@ export function Operations({
             ))}
           </section>
         )}
-        {!confirmation && active?.action === "backup" && (
+        {!confirmation && isMultiBackup && (
+          <div className="operation-form multi-op-form">
+            <div className="backup-summary" role="status">
+              <strong>
+                {t(
+                  `将按来源分别生成 ${multiBackupRows.length} 个对话备份包`,
+                  `Creating ${multiBackupRows.length} separate backup packages by source`,
+                )}
+              </strong>
+              <small>
+                {multiBackupRows
+                  .map(
+                    (r) =>
+                      `${providerNames[r.group.provider]} ${r.group.ids.length} ${t("条", "items")}`,
+                  )
+                  .join(" · ")}
+                {t(
+                  " · 仅备份所选对话 ID，不含项目文件",
+                  " · Selected conversation IDs only (no project files)",
+                )}
+              </small>
+            </div>
+            <div className="multi-group-list">
+              {multiBackupRows.map((row, idx) => (
+                <div
+                  key={`${row.group.provider}:${row.group.home}`}
+                  className={`multi-group-card status-${row.status}`}
+                >
+                  <div className="multi-group-head">
+                    <span className="row">
+                      <i
+                        className="dot"
+                        style={{
+                          backgroundColor: providerColors[row.group.provider],
+                        }}
+                      />
+                      <strong>{providerNames[row.group.provider]}</strong>
+                      <small className="muted">
+                        {row.group.ids.length} {t("条所选对话", "conversations")}
+                      </small>
+                    </span>
+                    <span
+                      className={`chip ${row.status === "done" ? "chip-emerald" : row.status === "error" ? "chip-amber" : "chip-subtle"}`}
+                    >
+                      {row.status === "done"
+                        ? t("已完成", "Done")
+                        : row.status === "running"
+                          ? t("备份中…", "Backing up…")
+                          : row.status === "error"
+                            ? t("失败", "Failed")
+                            : t("待执行", "Pending")}
+                    </span>
+                  </div>
+                  <div className="row">
+                    <Input
+                      aria-label={`${t("备份输出文件", "Backup output file")} (${providerNames[row.group.provider]})`}
+                      placeholder={`E:\\backup-${row.group.provider === "antigravity" ? "ag" : row.group.provider}.${row.group.provider === "antigravity" ? "ag" : row.group.provider}chat`}
+                      value={row.output}
+                      disabled={running || row.status === "done"}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setMultiBackupRows((old) =>
+                          old.map((r, i) => (i === idx ? { ...r, output: v } : r)),
+                        );
+                      }}
+                    />
+                    <Button
+                      disabled={running || unavailable || row.status === "done"}
+                      onClick={() =>
+                        void pick("output", row.group.provider, (val) =>
+                          setMultiBackupRows((old) =>
+                            old.map((r, i) =>
+                              i === idx ? { ...r, output: val } : r,
+                            ),
+                          ),
+                        )
+                      }
+                    >
+                      {t("浏览", "Browse")}
+                    </Button>
+                  </div>
+                  {row.message && (
+                    <small className={row.status === "error" ? "error" : "muted"}>
+                      {row.message}
+                    </small>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <Button
+                variant="primary"
+                disabled={
+                  running ||
+                  unavailable ||
+                  multiBackupRows.every((r) => r.status === "done") ||
+                  multiBackupRows.some(
+                    (r) => r.status !== "done" && !r.output.trim(),
+                  )
+                }
+                onClick={() => void runMultiBackup()}
+              >
+                {multiBackupRows.some((r) => r.status === "error")
+                  ? t("重试失败组", "Retry failed groups")
+                  : t("开始分包备份", "Create backup packages")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {!confirmation && !isMultiBackup && active?.action === "backup" && (
           <div className="operation-form">
             <div className="backup-scroll">
               <span className="section-label">
-                {t("01 · 备份内容", "01 · Backup content")}
+                {t("01 · 备份内容", "01 · Backup content")} · {providerNames[effectiveProvider]}
               </span>
               <div className="mode">
                 <Button
@@ -844,7 +1429,7 @@ export function Operations({
                     setOutput("");
                     if (!projects.length)
                       setProjects(
-                        catalog?.projects
+                        effectiveCatalog?.projects
                           .filter(
                             (p) =>
                               p.canBackupFiles !== false &&
@@ -918,7 +1503,7 @@ export function Operations({
                     )}
                   </small>
                 </div>
-                {catalog?.projects.map((p) => (
+                {effectiveCatalog?.projects.map((p) => (
                   <label key={p.id}>
                     <Input
                       type="checkbox"
@@ -994,7 +1579,136 @@ export function Operations({
             </div>
           </div>
         )}
-        {!confirmation && active?.action === "delete" && (
+        {!confirmation && isMultiDelete && (
+          <div className="operation-form multi-op-form">
+            <p className="field-help">
+              {t(
+                "跨来源删除默认仅处理对话记录，完整保留共享项目代码目录。请逐来源核对删除范围后执行；如部分组失败，仅重试失败组。",
+                "Cross-source deletion only affects conversation records and always keeps shared project folders. Review each source scope before executing; retries affect failed groups only.",
+              )}
+            </p>
+            <label>
+              <Input
+                type="checkbox"
+                checked={permanent}
+                disabled={running}
+                onChange={(e) => {
+                  setPermanent(e.target.checked);
+                  setMultiDeleteRows((old) =>
+                    old.map((r) =>
+                      r.status === "done"
+                        ? r
+                        : { ...r, plan: null, status: "pending", message: "" },
+                    ),
+                  );
+                }}
+              />
+              {t(
+                "永久删除对话（不勾选则移入各来源软件回收站）",
+                "Permanently delete conversations (otherwise move to each source's app trash)",
+              )}
+            </label>
+            <div className="multi-group-list">
+              {multiDeleteRows.map((row, idx) => (
+                <div
+                  key={`${row.group.provider}:${row.group.home}`}
+                  className={`multi-group-card status-${row.status}`}
+                >
+                  <div className="multi-group-head">
+                    <span className="row">
+                      <i
+                        className="dot"
+                        style={{
+                          backgroundColor: providerColors[row.group.provider],
+                        }}
+                      />
+                      <strong>{providerNames[row.group.provider]}</strong>
+                      <small className="muted">
+                        {row.group.ids.length} {t("条所选对话", "conversations")}
+                      </small>
+                    </span>
+                    <div className="row">
+                      <span
+                        className={`chip ${row.status === "done" ? "chip-emerald" : row.status === "planned" ? "chip-accent" : row.status === "error" ? "chip-amber" : "chip-subtle"}`}
+                      >
+                        {row.status === "done"
+                          ? t("已完成", "Done")
+                          : row.status === "planned"
+                            ? t("已核对", "Reviewed")
+                            : row.status === "running"
+                              ? t("执行中…", "Running…")
+                              : row.status === "error"
+                                ? t("失败", "Failed")
+                                : t("待核对", "Unreviewed")}
+                      </span>
+                      {row.status !== "done" && (
+                        <Button
+                          disabled={running}
+                          onClick={() => void planMultiDeleteGroup(idx)}
+                        >
+                          {t("核对范围", "Review")} ({providerNames[row.group.provider]})
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {row.plan && row.status !== "done" && (
+                    <div className="multi-plan-box">
+                      <small className="muted">
+                        {t(
+                          `将影响 ${row.plan.sessions.length} 条对话（含关联子代理），保留项目目录。`,
+                          `${row.plan.sessions.length} conversations affected (including descendants); project folder kept.`,
+                        )}
+                      </small>
+                      <ul className="operation-scope">
+                        {row.plan.sessions.map((s) => (
+                          <li key={s.id}>
+                            {s.title} <small>{s.id}</small>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {row.message && (
+                    <small className={row.status === "error" ? "error" : "muted"}>
+                      {row.message}
+                    </small>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <Button
+                disabled={
+                  running ||
+                  multiDeleteRows.every(
+                    (r) => r.status === "done" || r.status === "planned",
+                  )
+                }
+                onClick={() => void planAllMultiDelete()}
+              >
+                {t("逐组核对全部范围", "Review all scopes")}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={
+                  running ||
+                  !multiDeleteRows.some((r) => r.status === "planned") ||
+                  multiDeleteRows.some(
+                    (r) => r.status !== "done" && r.status !== "planned",
+                  )
+                }
+                onClick={() => void executeMultiDelete()}
+              >
+                {multiDeleteRows.some((r) => r.status === "done")
+                  ? t("重试失败组", "Retry failed groups")
+                  : permanent
+                    ? t("按组确认永久删除", "Confirm grouped permanent delete")
+                    : t("按组确认移入回收站", "Confirm grouped move to trash")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {!confirmation && !isMultiDelete && active?.action === "delete" && (
           <div className="operation-form">
             <label>
               <Input
@@ -1282,9 +1996,21 @@ export function Operations({
                           confirmation.paths || [],
                         ).toLocaleLowerCase()))
                 }
-                onClick={() =>
-                  void run({ ...confirmation.request, projectConfirmation })
-                }
+                onClick={() => {
+                  if (
+                    active?.groups &&
+                    active.groups.length > 1 &&
+                    (confirmation.request.action === "archive" ||
+                      confirmation.request.action === "unarchive")
+                  ) {
+                    void runMultiArchive(
+                      confirmation.request.action,
+                      active.groups,
+                    );
+                  } else {
+                    void run({ ...confirmation.request, projectConfirmation });
+                  }
+                }}
               >
                 {t("确认执行", "Confirm")}
               </Button>

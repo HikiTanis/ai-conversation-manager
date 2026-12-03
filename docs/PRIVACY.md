@@ -1,41 +1,50 @@
 # Privacy
 
-AI Conversation Manager is local-first and has no telemetry, analytics, advertising, account system, cloud upload, automatic update, or background synchronization feature. The installer may download Microsoft's WebView2 runtime when missing; this does not upload conversation data.
+PrismDeck (formerly AI Conversation Manager) is **local-first**. It has no analytics, telemetry upload, advertising, user accounts, cloud sync, or credential harvesting.
+
+## Network activity (and Air-Gap offline mode)
+
+By default, the application only makes optional outbound requests in two narrow cases:
+
+1. **In-app update checks** (can be disabled individually in the Updates dialog or globally via **Air-Gap Offline Mode**): reads public release metadata from `https://github.com/HikiTanis/ai-conversation-manager` / GitHub API to check for stable updates. No conversation content, paths, or machine identifiers are sent.
+2. **Installer WebView2 bootstrap** (Setup.exe only): if Microsoft Edge WebView2 Runtime is missing on Windows, the NSIS installer may download the official Microsoft WebView2 bootstrapper.
+
+If you enable OpenCode SSE, PrismDeck connects to the server address you configure (default `http://127.0.0.1:4096`). It estimates live output speed from the last four seconds of text deltas. **Air-Gap Offline Mode** disables the SSE connection and update checks.
+
+## Zero-credential quota observation
+
+PrismDeck **never reads browser cookies, OAuth tokens, API keys, or login credentials** from Codex, Claude Code, Antigravity, OpenCode, Gemini CLI, or DSH:
+
+- **Codex quotas**: read locally from Codex's own `rate_limits` records in local rollout files.
+- **Claude Code quotas**: read only from a local JSON file (`~/.claude/prismdeck-statusline.json` or user-specified path) if the user explicitly configures Claude Code's statusline hook.
 
 ## Local data the application can read
 
-Depending on the selected operation, the application can read:
+Depending on detected installations and user-selected data roots, PrismDeck can read local files from:
 
-- Codex session JSONL files and their metadata;
-- DSH workspace metadata, session v4 JSONL/Zstd files, parent relationships, and archive state;
-- the local Codex SQLite task index and subagent relationships;
-- Codex desktop project/task state and exact sidebar cache records;
-- local Codex error logs used to confirm an older partial-deletion candidate;
-- project files selected for a `.codexproject` backup.
+- **Codex**: session JSONL and compressed `.jsonl.zst` files, SQLite task index (`sqlite/codex.db` / `codex-dev.db`), desktop project/task state, sidebar cache records, and project files selected for `.codexproject` backup.
+- **Google Antigravity**: local SQLite conversation/summary databases (`%USERPROFILE%\.gemini\antigravity`) and project files selected for `.agproject` backup.
+- **DeepSeek Harness (DSH)**: workspace metadata, session v4 JSONL/multi-frame Zstd logs, parent relationships, archive state, and project files selected for `.dshproject` backup.
+- **OpenCode** (read-only in v3.0.0-beta.1): local SQLite `opencode.db` / `storage/` JSON message records and optional loopback local server status.
+- **Claude Code** (read-only in v3.0.0-beta.1): local `~/.claude/projects/**/*.jsonl` sessions, subagent logs, and optional user-configured statusline JSON.
+- **Gemini CLI** (read-only in v3.0.0-beta.1): local `~/.gemini/tmp/*/chats/session-*.json` sessions and project mapping files (kept separate from Antigravity).
 
-For Codex, inspection, backup, dry-run, and import are performed by the application's built-in native engine. The release package does not bundle or download a third-party migration executable. Conversation deletion and supported legacy-sidebar repair use a compatible locally available Codex CLI executable through its app-server protocol. Codex CLI 0.148.0 or later is this project's supported compatibility baseline, and the latest release is recommended; the application can also discover compatible runtimes bundled with Codex Desktop or the VS Code extension. The CLI is not required for inspection, backup, or import, and the application does not use it to submit prompts or start model work.
+For Codex, inspection, backup, dry-run, `.jsonl.zst` decoding, and import run in the built-in native engine. Conversation deletion and supported legacy-sidebar repair invoke a locally available **Codex CLI 0.148.0+** (or compatible runtime bundled with Codex Desktop / VS Code extension) via its app-server protocol; PrismDeck never uses it to submit prompts or invoke models.
 
 ## Local data the application can write
 
-- Desktop preview snapshots contain message text and navigation excerpts in `%LOCALAPPDATA%/CodexConversationManager/PreviewCache-v1`. They are unencrypted, expire after 24 hours, and are pruned on cache creation against an approximately 512 MiB budget (the current snapshot is retained). Source changes or deletion invalidate reuse; cached files are not immediately erased by source deletion.
+- **App preferences & caches**:
+  - Application preferences, glass/HUD settings, offline mode, and update staging files under `%LOCALAPPDATA%\io.github.hikitanis.aiconversationmanager\`.
+  - Desktop preview snapshots under `%LOCALAPPDATA%\CodexConversationManager\PreviewCache-v1` (unencrypted, 24-hour expiration, ~512 MiB cleanup budget; source changes or deletion invalidate reuse).
+  - Privacy settings and the opt-in SQLite FTS5 search index under `%LOCALAPPDATA%\PrismDeck\`. Aggregated usage reports are cached in memory.
+- **User-initiated writes (Codex / Antigravity / DSH only)**:
+  - Formal backup packages (`.codexchat`/`.codexproject`, `.agchat`/`.agproject`, `.dshchat`/`.dshproject`) written only to user-selected output paths.
+  - App-trash records and pre-write safety copies stored inside the respective provider's active data directory until restored or permanently purged.
+  - Import, archive, deletion, and recovery mutations inside the selected writable provider's data directory, or user-confirmed project folder restoration/removal.
+- **Read-only beta sources (`OpenCode`, `Claude Code`, `Gemini CLI`)**: PrismDeck does **not** modify, archive, or delete their native data files in `v3.0.0-beta.1`.
 
-- Formal `.codexchat` and `.codexproject` packages are written only to a folder selected by the user.
-- App-trash records are stored inside the active Codex data directory and remain there until restored or permanently purged.
-- Import and restoration can update session files, task indexes, and desktop project-association data.
-- Before risky index or desktop-state writes, local safety copies can be stored under the active Codex data directory. They may contain task titles, Thread IDs, project paths, and index metadata; they are not formal conversation backups or app-trash records.
-- Overwrite-mode project restoration can create a recovery ZIP inside the active Codex data directory.
-- A selected project folder can be sent to the Windows Recycle Bin or permanently deleted only after explicit confirmation.
+## Sensitive content warning
 
-Compressed Codex `.jsonl.zst` sessions are currently read only at the index-metadata level. Their conversation contents are not previewed, formally backed up, or imported.
+Formal backups, overwrite recovery ZIPs, app-trash entries, preview caches, and the local FTS5 search index are **not encrypted**. They may contain prompts, assistant responses, tool outputs, source code, local paths, environment details, credentials, and secrets.
 
-## Sensitive content
-
-Formal backups, recovery ZIPs, and app-trash entries are not encrypted. They may contain complete prompts, responses, tool output, local paths, project source files, environment details, credentials, and secrets. Anyone who can read one of these files may be able to read that content.
-
-Store packages securely, encrypt them before using an untrusted transfer channel, and permanently remove copies that are no longer needed. Never attach a real Codex home, backup package, session JSONL, SQLite database, project payload, access token, or unredacted screenshot to a public issue.
-
-## DSH and preferences
-
-DSH operations run the bundled JavaScript adapters in a locally installed Node.js subprocess. The app discovers a compatible DSH runtime or Node.js with Zstd support (22.15+ or 24+); it does not download a runtime. DSH archive changes update local session metadata; removal, recovery, package import, and project restoration write to the selected DSH home or selected project directory. DSH packages (`.dshchat`, `.dshproject`) and trash contain unencrypted native session data. Zstd content is decoded locally.
-
-Provider and language preferences are saved under the current user's local application-data directory. DSH has its own trash and transaction records, separate from Codex. Closing the corresponding desktop client before mutations avoids concurrent writes. No real session data is needed for tests or bug reports.
+Store backup packages securely, encrypt them before transmitting over untrusted channels, and permanently remove copies you no longer need. Never attach real data roots, backup packages, session files, SQLite databases, access tokens, or unredacted screenshots to public issues.

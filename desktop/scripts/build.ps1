@@ -50,5 +50,5 @@ try {
     Get-ChildItem -LiteralPath (Join-Path $desktopRoot 'src-tauri/engine') -File | Copy-Item -Destination $engineDestination -Force
     Copy-Item -LiteralPath (Join-Path $desktopRoot 'src-tauri/engine/antigravity') -Destination $engineDestination -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $desktopRoot 'README.md') -Destination $destination -Force
-    Write-Host "AI Conversation Manager ready: $destination"
+    Write-Host "PrismDeck (AI Conversation Manager) ready: $destination"
 } finally { Pop-Location }

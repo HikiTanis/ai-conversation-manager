@@ -25,7 +25,7 @@ jobs:
         run: |
           rustup default stable-x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build, test and verify stable packages
+      - name: Build, test and verify packages
         shell: powershell
         run: .\scripts\package.ps1 -SkipUiTests
       - uses: actions/upload-artifact@v7
@@ -36,7 +36,7 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
-          name: AI-Conversation-Manager-Windows-x64
+          name: PrismDeck-Windows-x64
           path: |
             release/v*/*-Setup.exe
             release/v*/*-Portable.zip

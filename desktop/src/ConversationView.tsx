@@ -1,19 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { Language, Preview, Provider } from "./types";
-import { providerNames } from "./types";
+import type {
+  Language,
+  Preview,
+  Provider,
+  SessionTelemetrySummary,
+} from "./types";
+import {
+  formatTokens,
+  formatUsd,
+  provenanceLabel,
+  providerNames,
+} from "./types";
 import { Button } from "./components/ui";
+import { MarkdownText } from "./components/MarkdownText";
 
 export function ConversationView({
   initial,
   loadPage,
   lang,
   provider,
+  telemetry,
+  sessionTitle,
 }: {
   initial: Preview;
   loadPage: (offset: number) => Promise<Preview>;
   lang: Language;
   provider: Provider;
+  telemetry?: SessionTelemetrySummary | null;
+  sessionTitle?: string;
 }) {
   const t = (zh: string, en: string) => (lang === "zh" ? zh : en);
   const scroll = useRef<HTMLDivElement>(null);
@@ -23,6 +38,7 @@ export function ConversationView({
   const [version, redraw] = useState(0);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
+  const [copiedMd, setCopiedMd] = useState(false);
   const [hoverPosition, setHoverPosition] = useState({ left: 20, bottom: 62 });
   const showPreview = (index: number, button: HTMLElement) => {
     const reader = button
@@ -102,7 +118,6 @@ export function ConversationView({
           return;
         }
         pages.current.set(offset, page);
-        // Retain the first page plus a bounded working set for back-scrolling.
         while (pages.current.size > 16) {
           const victim = [...pages.current.keys()].find(
             (k) => k !== 0 && k !== offset && (k + 20 <= start || k > end),
@@ -150,9 +165,86 @@ export function ConversationView({
     });
     return () => cancelAnimationFrame(frame);
   }, [jump, version, virtual]);
+
+  function copyLoadedAsMarkdown() {
+    const loaded: string[] = [];
+    if (sessionTitle) loaded.push(`# ${sessionTitle}\n`);
+    const keys = [...pages.current.keys()].sort((a, b) => a - b);
+    for (const k of keys) {
+      const page = pages.current.get(k);
+      if (!page) continue;
+      for (const m of page.messages) {
+        const who =
+          m.role === "user"
+            ? t("用户", "User")
+            : m.role === "notice"
+              ? t("提示", "Notice")
+              : providerNames[provider];
+        loaded.push(`## ${who} (${m.time})\n\n${m.text}\n`);
+      }
+    }
+    void navigator.clipboard?.writeText(loaded.join("\n")).then(() => {
+      setCopiedMd(true);
+      setTimeout(() => setCopiedMd(false), 1800);
+    });
+  }
+
   const hovered = navigation.find((n) => n.index === hover);
   return (
     <div className="conversation-reader">
+      {telemetry && (
+        <div className="reader-telemetry-strip">
+          <div className="reader-metric">
+            <span className="muted">{t("模型响应", "Model Calls")}</span>
+            <strong className="num">
+              {telemetry.modelCalls}
+              <small>
+                {" "}
+                ({telemetry.visibleReplies} {t("可见回复", "visible")})
+              </small>
+            </strong>
+          </div>
+          <div className="reader-metric">
+            <span className="muted">
+              {t("输入 / 输出", "In / Out")} ·{" "}
+              <em className={`prov prov-${telemetry.tokenProvenance}`}>
+                {provenanceLabel(telemetry.tokenProvenance, lang)}
+              </em>
+            </span>
+            <strong className="num">
+              {formatTokens(telemetry.inputTokens)} /{" "}
+              {formatTokens(telemetry.outputTokens)}
+            </strong>
+          </div>
+          <div className="reader-metric">
+            <span className="muted">{t("缓存读取", "Cache Read")}</span>
+            <strong className="num">
+              {formatTokens(telemetry.cacheReadTokens)}
+            </strong>
+          </div>
+          <div className="reader-metric">
+            <span className="muted">
+              {t("API 估算", "API Est.")} ·{" "}
+              <em className={`prov prov-${telemetry.costProvenance}`}>
+                {provenanceLabel(telemetry.costProvenance, lang)}
+              </em>
+            </span>
+            <strong className="num">
+              {formatUsd(telemetry.apiEstimatedUsd)}
+            </strong>
+          </div>
+          <div className="reader-metric">
+            <span className="muted">{t("工具调用", "Tools")}</span>
+            <strong className="num">{telemetry.toolCallCount}</strong>
+          </div>
+          <div className="spacer" />
+          <Button variant="text" onClick={copyLoadedAsMarkdown}>
+            {copiedMd
+              ? t("已复制 Markdown", "Copied Markdown")
+              : t("复制 Markdown", "Copy Markdown")}
+          </Button>
+        </div>
+      )}
       <div
         className="messages virtual-messages"
         ref={scroll}
@@ -192,17 +284,41 @@ export function ConversationView({
                     className={`message ${message.role}`}
                     id={`message-${row.index}`}
                   >
-                    <small>
-                      {message.role === "user"
-                        ? t("你", "You")
-                        : message.role === "notice"
-                          ? t("提示", "Notice")
-                          : provider === "dsh"
-                            ? "DeepSeek"
-                            : providerNames[provider]}{" "}
-                      · {message.time}
-                    </small>
-                    <pre>{message.text}</pre>
+                    <div className="message-meta-row">
+                      <small>
+                        {message.role === "user"
+                          ? t("你", "You")
+                          : message.role === "notice"
+                            ? t("提示", "Notice")
+                            : provider === "dsh"
+                              ? "DeepSeek"
+                              : providerNames[provider]}{" "}
+                        · {message.time}
+                      </small>
+                      {message.model && (
+                        <span className="chip chip-subtle">{message.model}</span>
+                      )}
+                    </div>
+                    {message.thinking && (
+                      <details className="message-thinking">
+                        <summary>{t("思考过程", "Thinking trace")}</summary>
+                        <pre>{message.thinking}</pre>
+                      </details>
+                    )}
+                    {message.toolCalls && message.toolCalls.length > 0 && (
+                      <div className="message-tools">
+                        {message.toolCalls.map((tc, idx) => (
+                          <span key={idx} className="tool-chip">
+                            ⚙ {tc.name}
+                            {tc.durationMs !== undefined &&
+                            tc.durationMs !== null
+                              ? ` · ${tc.durationMs}ms`
+                              : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <MarkdownText text={message.text} />
                     {message.truncated && (
                       <p className="muted">
                         {t(
@@ -235,32 +351,36 @@ export function ConversationView({
           </Button>
         </div>
       )}
-      <nav
-        className="message-navigation"
-        aria-label={t("对话导航", "Conversation navigation")}
-        onMouseLeave={() => setHover(null)}
-      >
-        {navigation.map((n) => (
-          <Button
-            key={n.index}
-            aria-label={`${t("跳转用户消息", "Jump to user message")} ${n.number}`}
-            aria-current={active === n.index ? "location" : undefined}
-            aria-describedby={
-              hover === n.index ? "conversation-hover" : undefined
-            }
-            onMouseEnter={(e) => showPreview(n.index, e.currentTarget)}
-            onFocus={(e) => showPreview(n.index, e.currentTarget)}
-            onBlur={() => setHover(null)}
-            onClick={() => {
-              setJump(n.index);
-              ensure.current(Math.floor(n.index / 20) * 20);
-              virtual.scrollToIndex(n.index, { align: "start" });
-            }}
+      {navigation.length > 0 && (
+        <div className="message-nav-dock">
+          <nav
+            className="message-navigation glass-chrome"
+            aria-label={t("对话导航", "Conversation navigation")}
+            onMouseLeave={() => setHover(null)}
           >
-            {n.number}
-          </Button>
-        ))}
-      </nav>
+            {navigation.map((n) => (
+              <Button
+                key={n.index}
+                aria-label={`${t("跳转用户消息", "Jump to user message")} ${n.number}`}
+                aria-current={active === n.index ? "location" : undefined}
+                aria-describedby={
+                  hover === n.index ? "conversation-hover" : undefined
+                }
+                onMouseEnter={(e) => showPreview(n.index, e.currentTarget)}
+                onFocus={(e) => showPreview(n.index, e.currentTarget)}
+                onBlur={() => setHover(null)}
+                onClick={() => {
+                  setJump(n.index);
+                  ensure.current(Math.floor(n.index / 20) * 20);
+                  virtual.scrollToIndex(n.index, { align: "start" });
+                }}
+              >
+                {n.number}
+              </Button>
+            ))}
+          </nav>
+        </div>
+      )}
       {hovered && (
         <aside
           className="conversation-hover"

@@ -2,7 +2,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "shortDescription": "Local conversation and project manager for Codex, DeepSeek Harness and Antigravity",
+    "shortDescription": "PrismDeck (formerly AI Conversation Manager) — Live AI Agent Cockpit and Local Conversation Vault",
     "resources": {
       "engine/": "engine/",
       "../../LICENSE": "LICENSE.txt",

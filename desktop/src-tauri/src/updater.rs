@@ -45,6 +45,12 @@ fn version(tag: &str) -> Result<semver::Version, String> {
     Ok(v)
 }
 
+fn current_version(raw: &str) -> Result<semver::Version, String> {
+    let v = semver::Version::parse(raw.strip_prefix('v').unwrap_or(raw)).map_err(|_| "Invalid current version")?;
+    if !v.build.is_empty() { return Err("Invalid current version".into()); }
+    Ok(v)
+}
+
 fn latest_api(client: &Client) -> Result<Release, String> {
     let response = client.get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
         .timeout(Duration::from_secs(20)).header("Accept", "application/vnd.github+json").send().map_err(|e| e.to_string())?
@@ -131,13 +137,24 @@ fn app_directory() -> Result<PathBuf, String> {
     Ok(exe.parent().ok_or("Missing application folder")?.to_path_buf())
 }
 
+fn check_update_support(app: &tauri::AppHandle) -> Result<(), String> {
+    if !cfg!(all(windows, target_arch = "x86_64")) {
+        return Err("当前自动更新包仅支持 Windows x64。".into());
+    }
+    if app.state::<super::AppRuntimeState>().privacy()?.offline_mode {
+        return Err("离线模式已关闭更新检查。".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub async fn check_update() -> Result<UpdateInfo, String> {
+pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
+    check_update_support(&app)?;
     tauri::async_runtime::spawn_blocking(|| {
         let release = latest(&client()?)?;
         let current = env!("CARGO_PKG_VERSION");
         let installed = app_directory()?.join("uninstall.exe").is_file();
-        let available = version(&release.tag_name)? > version(current)?;
+        let available = version(&release.tag_name)? > current_version(current)?;
         if available { select_asset(&release, installed)?; }
         Ok(UpdateInfo { current_version: current.into(), version: version(&release.tag_name)?.to_string(), available,
             notes: release.body.unwrap_or_default(), published_at: release.published_at.unwrap_or_default(), installed })
@@ -243,6 +260,7 @@ fn ensure_not_link(path: &Path) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle, expected_version: String) -> Result<(), String> {
+    check_update_support(&app)?;
     if cfg!(debug_assertions) { return Err("Updates can only be installed by a packaged release build".into()); }
     if super::OPERATING.swap(true, std::sync::atomic::Ordering::SeqCst) { return Err("Another operation is running. Wait for it to finish before updating.".into()); }
     let guard = super::OperationGuard;
@@ -251,7 +269,7 @@ pub async fn install_update(app: tauri::AppHandle, expected_version: String) -> 
         let client = client()?;
         let release = latest(&client)?;
         let release_version = version(&release.tag_name)?.to_string();
-        if release_version != expected_version || version(&release_version)? <= version(env!("CARGO_PKG_VERSION"))? { return Err("Release changed. Check for updates again.".into()); }
+        if release_version != expected_version || version(&release_version)? <= current_version(env!("CARGO_PKG_VERSION"))? { return Err("Release changed. Check for updates again.".into()); }
         let target = app_directory()?;
         for parent in target.ancestors() { ensure_not_link(parent)?; }
         for root in ROOTS { ensure_not_link(&target.join(root))?; }
@@ -384,7 +402,7 @@ pub fn run_helper() -> bool {
         #[cfg(windows)] unsafe {
             #[link(name = "user32")] unsafe extern "system" { fn MessageBoxW(hwnd: *mut std::ffi::c_void, text: *const u16, caption: *const u16, flags: u32) -> i32; }
             let message: Vec<_> = format!("更新未完成 / Update failed\n{error}\n\n{}", work.display()).encode_utf16().chain(Some(0)).collect();
-            let title: Vec<_> = "AI Conversation Manager".encode_utf16().chain(Some(0)).collect();
+            let title: Vec<_> = "PrismDeck (AI Conversation Manager)".encode_utf16().chain(Some(0)).collect();
             MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), 0x10);
         }
     }
@@ -437,6 +455,8 @@ mod tests {
     #[test] fn versions_are_numeric_and_stable() {
         assert!(version("v2.10.0").unwrap() > version("2.9.0").unwrap());
         assert!(version("v2.1.0-rc.1").is_err()); assert!(version("latest").is_err());
+        assert!(version("v3.0.0").unwrap() > current_version("3.0.0-beta.1").unwrap());
+        assert!(version("v2.2.1").unwrap() < current_version("3.0.0-beta.1").unwrap());
     }
     #[test] fn paths_cannot_escape_or_overwrite_user_data() {
         for name in ["../config.toml", "engine/../../x", "/engine/x", "engine/x:y", "engine/CON.txt", "engine/trailing.", "config.toml", "Start.cmd/child"] { assert!(validate_member(name).is_err(), "{name}"); }

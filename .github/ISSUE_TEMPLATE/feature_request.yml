@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a focused improvement.
+description: Suggest a focused improvement for PrismDeck (AI Conversation Manager).
 title: '[Feature] '
 labels: ['enhancement']
 body:
@@ -7,7 +7,7 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: What workflow is difficult today?
+      description: What workflow or visibility gap is difficult today?
     validations:
       required: true
   - type: textarea
@@ -19,7 +19,7 @@ body:
   - type: textarea
     id: safety
     attributes:
-      label: Data and safety implications
-      description: Note any effect on backup compatibility, local files, index data, or deletion.
+      label: Data, privacy, and compatibility implications
+      description: Note any effect on backup compatibility, local files, index data, metric provenance, credentials, or deletion.
     validations:
       required: true

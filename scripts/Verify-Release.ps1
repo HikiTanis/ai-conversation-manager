@@ -4,7 +4,9 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $canonical = [IO.File]::ReadAllText((Join-Path $repoRoot 'VERSION')).Trim()
 if (!$Version) { $Version = $canonical }
-if ($Version -notmatch '^\d+\.\d+\.\d+$' -or $Version -ne $canonical) { throw 'Release version must match VERSION and be a stable MAJOR.MINOR.PATCH.' }
+if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or $Version -ne $canonical) { throw 'Release version must match VERSION and be a valid semantic version (MAJOR.MINOR.PATCH or prerelease).' }
+$isPrerelease = $Version.Contains('-')
+$coreVersion = ($Version -split '-', 2)[0]
 foreach ($relative in @('desktop/package.json','desktop/src-tauri/tauri.conf.json')) {
     $json = Get-Content (Join-Path $repoRoot $relative) -Raw | ConvertFrom-Json
     if ($json.version -ne $Version) { throw "Version mismatch: $relative" }
@@ -27,7 +29,7 @@ if ($PackagePath) {
     $setup = Join-Path $package.DirectoryName "$base-Setup.exe"
     $hashes = Get-Content (Join-Path $package.DirectoryName 'SHA256SUMS.txt')
     $updateManifest = Get-Content (Join-Path $package.DirectoryName 'update.json') -Raw | ConvertFrom-Json
-    if ($updateManifest.tag_name -ne "v$Version" -or $updateManifest.draft -or $updateManifest.prerelease -or @($updateManifest.assets).Count -ne 2) { throw 'Invalid update manifest.' }
+    if ($updateManifest.tag_name -ne "v$Version" -or $updateManifest.draft -or ([bool]$updateManifest.prerelease -ne $isPrerelease) -or @($updateManifest.assets).Count -ne 2) { throw 'Invalid update manifest.' }
     foreach ($file in @($package.FullName,$setup)) {
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
         $name = [IO.Path]::GetFileName($file)
@@ -60,7 +62,7 @@ if ($PackagePath) {
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$temp,$true)
                 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($temp)
                 $numericVersion = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
-                if ($numericVersion -ne $Version -or $info.FilePrivatePart -ne 0) { throw "Packaged executable version mismatch: $file" }
+                if ($numericVersion -ne $coreVersion -or $info.FilePrivatePart -ne 0) { throw "Packaged executable version mismatch: $file (expected $coreVersion.0, got $numericVersion.$($info.FilePrivatePart))" }
             }
         } finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force } }
     } finally { $archive.Dispose() }

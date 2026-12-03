@@ -1,20 +1,21 @@
 # Support
 
-The portable package supports 64-bit Windows 10/11 with the .NET Framework 4.8 runtime. Codex inspection, backup, and import use the built-in native engine and require no third-party migration executable. Conversation deletion and legacy-sidebar repair require a compatible locally available Codex CLI executable; Codex CLI 0.148.0 or later is the supported project baseline, and the latest release is recommended.
+PrismDeck (formerly AI Conversation Manager) currently distributes official builds for **64-bit Windows 10/11** with `.NET Framework 4.8` and `Microsoft Edge WebView2 Runtime`. Node.js (with Zstandard support) is bundled under `engine/runtime/`.
 
-Compressed Codex `.jsonl.zst` sessions currently expose index metadata only. Content preview, formal backup, and import are not supported for those records.
+## Supported harnesses
 
-Before opening an issue:
+- **Full read & write management**:
+  - **Codex**: built-in native engine handles reading, `.jsonl.zst` decoding/merges, backup (`.codexchat`/`.codexproject`), and import (including legacy `.codexpack`/`.codexbundle`). Deletion and supported legacy-sidebar repair require **Codex CLI 0.148.0+** (or compatible desktop/VS Code bundled runtime).
+  - **Google Antigravity**: Windows Desktop 2.37.0 SQLite storage (`.agchat`/`.agproject`). Exit Antigravity before backup, import, archive, deletion, or recovery. Imports preserve original conversation ID and project ownership.
+  - **DeepSeek Harness (DSH)**: Desktop 0.2.0-rc.2 (`workspace v2` / `session v4` JSONL and multi-frame Zstd, `.dshchat`/`.dshproject`). Exit DSH before archive, deletion, import, or restoration.
+- **Read-only observation, search & analytics (v3.0.0-beta.1)**:
+  - **OpenCode**, **Claude Code**, and **Gemini CLI** support read-only browsing, opt-in FTS5 indexing, and usage history. Optional OpenCode SSE supplies estimated live output speed. Claude Code can supply quota data through a configured statusline file.
 
-1. Confirm you are using the latest release.
-2. For an import problem, run the read-only inspection first. For deletion or sidebar repair, fully exit Codex and record whether refresh/repair changes the result.
-3. Record the app version, Windows version, Codex version, relevant backup extension, and the exact error text.
-4. Reproduce with synthetic data when possible.
+## Before opening an issue
 
-Never post a real backup package, session file, Codex database, username, private path, prompt, project source file, or secret. Redact screenshots before attaching them.
+1. Confirm whether you are running the latest beta (`v3.0.0-beta.1`) or latest stable release (`v2.2.1`).
+2. For an import issue, run read-only **Inspect first** before attempting writes. For deletion, archive, or recovery issues, ensure the corresponding client is completely exited first.
+3. Record the app version, Windows version, relevant harness/client version, backup extension (if applicable), and the exact redacted error text.
+4. Reproduce with synthetic data whenever possible.
 
-## DSH support
-
-DSH Desktop compatibility was checked against 0.2.0-rc.2 storage (workspace v2, session v4 JSONL and concatenated Zstd frames). DSH requires a locally available Node.js runtime with Zstd support (22.15+ or 24+). Adapters run in a local subprocess and use separate packages, trash, and transaction records. Close DSH Desktop before archive, deletion, import, or restoration. Synthetic tests do not establish compatibility with every future desktop version.
-
-Reports should name the selected provider, desktop version, Node.js version, and redacted error text. Never attach real DSH data or packages.
+Never post a real backup package, session JSONL/JSON file, SQLite database, username, private path, prompt, project source file, or secret. Redact screenshots before attaching them.

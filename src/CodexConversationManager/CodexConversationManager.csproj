@@ -3,15 +3,16 @@
     <VersionFile>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\VERSION'))</VersionFile>
     <CcmVersionRaw>$([System.IO.File]::ReadAllText('$(VersionFile)'))</CcmVersionRaw>
     <CcmVersion>$(CcmVersionRaw.Trim())</CcmVersion>
+    <CcmNumericVersion>$([System.Text.RegularExpressions.Regex]::Match('$(CcmVersion)', '^\d+\.\d+\.\d+').Value)</CcmNumericVersion>
     <AssemblyName>CodexConversationManager</AssemblyName>
     <RootNamespace>CodexConversationManager</RootNamespace>
     <GenerateAssemblyInfo>True</GenerateAssemblyInfo>
-    <AssemblyTitle>AI Conversation Manager</AssemblyTitle>
-    <Description>Local-first conversation and project management for Codex and DeepSeek Harness.</Description>
-    <Product>AI Conversation Manager</Product>
+    <AssemblyTitle>PrismDeck (AI Conversation Manager)</AssemblyTitle>
+    <Description>Local-first AI agent cockpit, conversation vault and project backup engine for Codex, DeepSeek Harness, Antigravity and multi-harness workspaces.</Description>
+    <Product>PrismDeck (AI Conversation Manager)</Product>
     <Version>$(CcmVersion)</Version>
-    <AssemblyVersion>$(CcmVersion).0</AssemblyVersion>
-    <FileVersion>$(CcmVersion).0</FileVersion>
+    <AssemblyVersion>$(CcmNumericVersion).0</AssemblyVersion>
+    <FileVersion>$(CcmNumericVersion).0</FileVersion>
     <InformationalVersion>$(CcmVersion)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>False</IncludeSourceRevisionInInformationalVersion>
     <OutputType>WinExe</OutputType>

@@ -39,9 +39,10 @@ if ($sdks) {
     $arguments += Get-ChildItem -LiteralPath (Join-Path $source 'Providers') -Filter '*.cs' -Recurse | Select-Object -ExpandProperty FullName
     $arguments += Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tests/ui') -Filter '*.cs' | Select-Object -ExpandProperty FullName
     $version = ([IO.File]::ReadAllText((Join-Path $repoRoot 'VERSION'))).Trim()
-    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION.' }
+    if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid VERSION.' }
+    $numericVersion = ($version -split '-', 2)[0]
     $assemblyInfo = Join-Path $output 'GeneratedAssemblyInfo.cs'
-    [IO.File]::WriteAllText($assemblyInfo, "[assembly: System.Reflection.AssemblyVersion(`"$version.0`")]`n[assembly: System.Reflection.AssemblyFileVersion(`"$version.0`")]`n[assembly: System.Reflection.AssemblyInformationalVersion(`"$version`")]`n[assembly: System.Reflection.AssemblyTitle(`"Codex Conversation Manager`")]`n[assembly: System.Reflection.AssemblyProduct(`"Codex Conversation Manager`")]", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($assemblyInfo, "[assembly: System.Reflection.AssemblyVersion(`"$numericVersion.0`")]`n[assembly: System.Reflection.AssemblyFileVersion(`"$numericVersion.0`")]`n[assembly: System.Reflection.AssemblyInformationalVersion(`"$version`")]`n[assembly: System.Reflection.AssemblyTitle(`"PrismDeck (AI Conversation Manager)`")]`n[assembly: System.Reflection.AssemblyProduct(`"PrismDeck (AI Conversation Manager)`")]", [Text.UTF8Encoding]::new($false))
     $arguments += $assemblyInfo
     & $compiler @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }

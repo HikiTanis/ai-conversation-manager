@@ -1,67 +1,96 @@
-# AI Conversation Manager
+# PrismDeck (formerly AI Conversation Manager)
 
-> **v2.2.1 adds Google Antigravity desktop conversation management.** Use in-app updates from v2.1.0. Versions 2.0.3 and earlier require a manual upgrade.
+> **Beta Pre-release v3.0.0-beta.1**: **AI Conversation Manager** is upgrading to **PrismDeck** — evolving from a local conversation backup utility into a **Liquid Glass AI Agent Cockpit, Usage Analytics Workbench, and Unified Multi-Harness Conversation Vault**.
+>
+> Looking for the current stable release? Download [v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1). Beta builds are published as GitHub Pre-releases and will **not** be auto-pushed to stable v2.1–v2.2.1 users.
 
-**A Windows desktop application for Codex, DeepSeek Harness (DSH) and Google Antigravity conversations, projects and backups.**
+**Browse conversations from six AI tools in one Windows app, monitor OpenCode output speed, and back up conversations and projects from Codex, Google Antigravity, and DeepSeek Harness (DSH).**
 
-[简体中文](README.md) · **Stable v2.2.1** · [Download](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
+[简体中文](README.md) · **Beta v3.0.0-beta.1** · [Download Beta](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) · [Release Notes](docs/releases/v3.0.0-beta.1.md) · [Stable v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
 
-Version 2.0.0 introduced the React and TypeScript interface and a Tauri and Rust desktop host. The host uses separate read and operation bridges for the C# and Node storage engines. AI Conversation Manager is an independent community project, unaffiliated with OpenAI, DeepSeek or Google.
+PrismDeck is the v3.0 evolution of `AI Conversation Manager` (originally `Codex Conversation Manager`), continuing in `HikiTanis/ai-conversation-manager` with full compatibility for existing backup formats and the legacy Windows in-app updater upgrade path. PrismDeck is an independent community project unaffiliated with OpenAI, Anthropic, DeepSeek, Google, or OpenCode.
 
-> **v2.0.1 is a data-safety fix; upgrading from earlier versions is recommended.** Sidebar checks are read-only, with additional import, trash and DSH safeguards. See [release notes](docs/releases/v2.0.1.md) and [audit](docs/DATA-SAFETY-AUDIT.md).
+---
 
-## Downloads
+## What's New in v3.0.0-beta.1
 
-- `AI-Conversation-Manager-2.2.1-Windows-x64-Setup.exe`: per-user installer.
-- `AI-Conversation-Manager-2.2.1-Windows-x64-Portable.zip`: extract the entire folder and run `Start.cmd`.
-- `SHA256SUMS.txt`: verify both downloads with `Get-FileHash -Algorithm SHA256`.
+- **Liquid Glass Shell & Desktop HUD Suite**
+  - Translucent layered Liquid Glass interface with native Windows 11 Acrylic/Mica backdrop, Daylight & Obsidian glass themes, transparency presets, low-GPU mode, and zero-blur virtual scrolling.
+  - Includes a system tray popover (with pin/auto-hide), transparent Floating Orb HUD, and taskbar status widget.
+- **Graphical Live Cockpit**
+  - Connect an OpenCode SSE stream to estimate output speed (`≈ tok/s`) from the last four seconds of text deltas. The 1/2/5-minute chart preserves gaps where samples are unavailable.
+  - Auditable single-source-of-truth Bento visuals: **Recent Token Composition & Cache Hit Concentric Donut** (with explicit recent scan scope disclosure), **Multi-Harness Share Ribbon & Subscription Quota Arcs**, and **Workspace Project Cost Leaderboard** with real per-harness segments.
+  - Direct deep-linking from active sessions, project bars, or recent pulse rows straight into the target unified project/transcript, preserving filters on return.
+- **Usage History Workbench**
+  - Inline colored source filter pills and 4 Hero KPI cards (output & cache hit bar, model call mini pulse bars strictly driven by request counts, honest null-gap speed sparkline, and API cost estimate).
+  - `ResizeObserver` 1:1 native-pixel composite bar+speed SVG chart, paired with a 1:1 synchronized **Daily Activity Heatmap**, **Interactive Model Output Donut**, reasoning effort breakdown, and CSV exports.
+- **Unified Cross-Harness Conversation Vault**
+  - Replaces the old sidebar harness switcher with concurrent loading across all 6 harnesses and inline colored source filter pills.
+  - **Defaults to cross-harness Workspace Project grouping** (sorted by latest activity, path-tail disambiguation for same-name folders, unlinked bucket for pathless sessions, switchable to Timeline with persisted preference).
+  - Cross-source selection preserved across filters with honest footer counts (total selected, backup-eligible, package count, and hidden selections outside current filter). Clearly separates **`Back up selected conversations…`** (selected IDs only) from **`Back up entire project & files…`**, creates separate packages per writable source, previews deletes per source (defaulting to keep shared project folders), and supports **retrying failed groups only**.
+- **Cross-Harness Full-Text Search & Privacy Controls**
+  - Enable the local SQLite FTS5 index to search indexed content from Codex, Antigravity, OpenCode, Claude Code, and Gemini CLI with `Ctrl+K`. All six sources support title filtering. The reader can copy code blocks, collapse thinking and tool cards, and copy loaded messages as Markdown.
+  - Strict metric provenance (**Measured** / **Estimated `≈`** / **Unavailable `—`**), strict separation between **API cost estimates** and **subscription quotas**, zero credential/cookie reading, and a one-click **Air-Gap Offline Mode**.
 
-Requires Windows 10/11 x64, .NET Framework 4.8 and WebView2. The installer downloads WebView2 if missing. Node.js and its license are bundled; retain the whole `engine/` directory. No development toolchain is needed to run the application. Binaries are not Authenticode-signed.
+---
 
-Install or extract into a new directory when upgrading from 1.x. Existing data and backup formats remain compatible. The old WPF app is not automatically uninstalled; do not run simultaneous writes from both versions.
+## Downloads & Installation
 
-## What's new in 2.1.0
+Download from [v3.0.0-beta.1 Pre-release](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) (or [v2.2.1 Stable](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)):
 
-- Startup and manual update checks, release notes, download progress and retry. Installation starts only after confirmation.
-- Installed builds retain their directory; portable builds back up old files and attempt rollback if replacement fails.
-- Update installation and conversation writes are mutually exclusive. Release manifests, the GitHub API and public release pages provide fallback update sources.
+- `AI-Conversation-Manager-3.0.0-beta.1-Windows-x64-Setup.exe`: per-user bilingual NSIS installer (installs as **PrismDeck**).
+- `AI-Conversation-Manager-3.0.0-beta.1-Windows-x64-Portable.zip`: extract the entire folder and run `Start.cmd` or `conversation-manager-desktop.exe`.
+- `SHA256SUMS.txt`: verify downloads with `Get-FileHash -Algorithm SHA256`.
+- `update.json`: release manifest marked `"prerelease": true`.
 
-See [release notes](docs/releases/v2.2.1.md) and [update behavior](docs/UPDATES.md).
+> **Why do asset names retain the `AI-Conversation-Manager-*` prefix?**
+> Keeping the package naming convention and `conversation-manager-desktop.exe` preserves the built-in Windows updater upgrade chain from `v2.1.0`–`v2.2.1` to the future `v3.0.0` stable release.
 
-## Features introduced in 2.0.0
+Requires **Windows 10/11 x64, .NET Framework 4.8, and Microsoft Edge WebView2 Runtime**. The installer bootstraps WebView2 if missing; portable builds use the system WebView2. Node.js and its license are bundled under `engine/runtime/`; retain the entire `engine/` folder. Binaries are not Authenticode-signed.
 
-- Rebuilt desktop architecture and a shared Codex/DSH workspace.
-- Continuous virtualized conversation reading with automatic page loading.
-- Full-history numbered question navigation; hover/focus previews show question and answer excerpts.
-- Persistent parsed-message cache avoids repeated scans and decompression across reads and app launches; changed or deleted source files invalidate it.
-- Codex `.jsonl.zst` preview, complete decoded backups, compressed imports, lineage remapping and transactional merges.
-- Cross-project selection, package inspection, mapping, merge/copy, project-file restoration, reviewed deletion, trash and recovery.
-- Stable installer and portable distributions with runtime dependencies, notices and SHA-256 checksums.
+**Upgrading & Coexistence**:
+- Existing app preferences, data directories, and `.codexchat` / `.codexproject` / `.dshchat` / `.dshproject` / `.agchat` / `.agproject` / legacy `.codexpack` / `.codexbundle` packages remain fully compatible.
+- The `v3.0.0-beta.1` installer installs to its own `PrismDeck` folder without overwriting an installed `AI Conversation Manager v2.2.1`. Avoid running simultaneous writes from both versions against the same data root.
+- Stable `v2.1.0`–`v2.2.1` builds ignore Pre-releases. Beta builds can check for updates cleanly and will automatically offer `v3.0.0` once stable ships. See [update behavior](docs/UPDATES.md).
 
-## Compatibility
+---
 
-Antigravity support covers the Windows 2.37.0 desktop SQLite format. Select **Antigravity** to browse projects and subagents, preview messages, archive chats, back up, import, delete or restore. Use `.agchat` for conversations and `.agproject` to include project files. Exit Antigravity before backups and writes.
+## 6-Harness Support Matrix
 
-Imports preserve each conversation’s original ID and project. Verified extensions of an existing history can be merged. Divergent histories stop the import. Generating an independent copy with a new ID and assigning imported history to another project are unsupported. Project files can be restored to a chosen directory.
+| Capability | Codex | Google Antigravity | DeepSeek Harness (DSH) | OpenCode | Claude Code | Gemini CLI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Unified project grouping, search & preview | Yes | Yes | Yes | Yes | Yes | Yes |
+| Opt-in full-text index | Yes | Yes | — | Yes | Yes | Yes |
+| Historical usage & API cost estimates | Yes | Yes | — | Yes | Yes | Yes (distinct from Antigravity) |
+| Live output speed (`tok/s`) | — | — | — | Optional SSE text-delta estimate | — | — |
+| Zero-credential subscription quotas | Local rollout `5h / 7d` | — | — | — | Optional statusline JSON | — |
+| Archive / unarchive | Via Codex client | Yes | Yes | Read-only in beta | Read-only in beta | Read-only in beta |
+| Conversation / project backups | `.codexchat` / `.codexproject` | `.agchat` / `.agproject` | `.dshchat` / `.dshproject` | Read-only in beta | Read-only in beta | Read-only in beta |
+| Import inspection, merge & copy | Yes (+ legacy `.codexpack`/`.codexbundle`) | Prefix merge, stops on forks (keeps ID/project) | Yes | Read-only in beta | Read-only in beta | Read-only in beta |
+| Reviewed deletion, trash & recovery | Yes | Yes | Yes | Read-only in beta | Read-only in beta | Read-only in beta |
 
-Codex uses `.codexchat` / `.codexproject`; DSH uses `.dshchat` / `.dshproject`. Legacy Codex `.codexpack` / `.codexbundle` imports remain supported. Packages cannot be cross-imported between providers. Codex archive changes still use the Codex client; DSH archive changes are available here.
+Each writable provider keeps its own package format; cross-provider package conversion is not supported. Exit the corresponding desktop client before writes, imports, deletion, or recovery.
 
-Codex deletion requires **Codex CLI 0.148.0 or later**. Codex rollout decoding is limited to 8 GiB; identity rewriting retains a 512 MiB per-entry limit. New imports use JSONL; existing compressed destinations stay compressed. Backups preserve full decoded content.
+---
 
-DSH targets Desktop 0.2.0-rc.2, workspace v2 / session v4, with 128 MiB log limits and a 2-million-character preview limit. Real-session writes followed by client restart/resumption have not been verified end to end; automated write tests use synthetic data.
+## Compatibility & Boundaries
 
-Desktop previews truncate individual messages above 100,000 characters with a visible label. This does not truncate backups. Cached snapshots expire after 24 hours and use an approximately 512 MiB cleanup budget; the current snapshot can exceed it.
+- **Platform**: This beta release targets **Windows x64** and retains the verified C#/Node storage bridges alongside the new Rust telemetry and FTS5 engine. Native macOS builds and gated macOS writes are in progress and are not included in this beta package.
+- **Metric transparency**: Cockpit recent totals explicitly disclose bounded local scan windows (`OpenCode ≤40 · Claude ≤30 · Codex ≤20`), while Usage History covers full local history. Antigravity lacks per-chunk output timestamps, so speed displays `—`; estimated metrics carry `≈`.
+- **Codex**: Reading, `.jsonl.zst` decoding/merges, backup, and import use the built-in engine (8 GiB rollout decode limit; 512 MiB per-entry rewrite limit). Deletion requires **Codex CLI 0.148.0+** (or compatible desktop/VS Code bundled runtime).
+- **Antigravity**: Targets Windows Desktop 2.37.0 SQLite storage (`%USERPROFILE%\.gemini\antigravity`) including Windows 8.3 short paths. Imports preserve original conversation ID and project ownership.
+- **DSH**: Targets Desktop 0.2.0-rc.2 (`workspace v2` / `session v4`, 128 MiB log limit, 2M-char preview limit). Real-session write/restart/resumption remains unverified end-to-end (automated tests use synthetic fixtures).
+- **OpenCode / Claude Code / Gemini CLI**: Read-only observation, preview, search, and usage analytics in `v3.0.0-beta.1`; PrismDeck never deletes or modifies their local databases.
+- **Safety & privacy**: Individual preview messages truncate at 100,000 characters (backups are never truncated). Project-file restoration and conversation import are not a single atomic transaction; failures report already-restored files and overwrite backups. Backups, trash, preview cache, and the local FTS5 index are unencrypted — never attach real histories or secrets to public issues. See [privacy](docs/PRIVACY.md) and [data safety audit](docs/DATA-SAFETY-AUDIT.md).
 
-Exit the corresponding client before imports, deletion or recovery, and exit DSH before archive changes. Initialize destinations with their client first. Keep source backups until imported conversations open successfully. Conversation rollback does not fully roll back project files already restored; failures report those files and overwrite backups. Junctions, symlinks, ACLs and alternate data streams are not preserved.
+---
 
-This release is Windows-only and retains the C#/Node engines. Backups, trash and caches contain unencrypted local content; never attach real histories or secrets to public issues.
+## Building from Source
 
-## Development
-
-Windows x64, Node.js 24, .NET SDK 8, stable MSVC Rust and Microsoft C++ Build Tools are required.
+Requires Windows x64, Node.js 24, .NET SDK 8, stable MSVC Rust, and Microsoft C++ Build Tools.
 
 ```powershell
 .\scripts\package.ps1 -SkipUiTests
 ```
 
-Packages are written to `release/v2.2.1/`. See [desktop development](desktop/README.md), [architecture](docs/ARCHITECTURE.md), [release notes](docs/releases/v2.2.1.md), [contributing](.github/CONTRIBUTING.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt).
+Verified packages are written to `release/v3.0.0-beta.1/`. See [desktop development](desktop/README.md), [architecture](docs/ARCHITECTURE.md), [releasing](docs/RELEASING.md), [contributing](.github/CONTRIBUTING.md), [MIT license](LICENSE), and [third-party notices](THIRD-PARTY-NOTICES.txt).

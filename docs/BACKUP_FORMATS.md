@@ -1,24 +1,35 @@
 # Backup formats and import behavior
 
-The application distinguishes user-created backup packages from the app trash. They serve different purposes and should not be managed as interchangeable backups.
+PrismDeck (formerly AI Conversation Manager) distinguishes **user-created formal backup packages** from the **app trash**. They serve different purposes and are not interchangeable.
 
-For Codex, inspection, package creation, dry-run validation, and import are implemented by the application's built-in native engine. These operations do not invoke or require a third-party migration executable. Codex CLI 0.148.0 or later is used only for conversation deletion and supported legacy-sidebar repair; the latest CLI release is recommended.
+In the v3.0 Unified Vault, you can select conversations across multiple harnesses and filters:
+- **`Back up selected conversations…`** exports **only the selected conversation IDs** (`projectIds: []`, `includeFiles: false`), generating a separate formal chat package per writable provider (`Codex`, `Antigravity`, `DSH`).
+- **`Back up entire project & files…`** is a separate action that packages a project's files together with its linked conversations.
+- **Read-only beta sources (`OpenCode`, `Claude Code`, `Gemini CLI`)** are excluded from backup/import/delete mutations in `v3.0.0-beta.1` and clearly counted separately in the selection footer.
+
+Packages cannot be cross-imported between different providers; renaming a file extension does not convert its internal manifest.
+
+---
 
 ## Storage types at a glance
 
-| Type | User-managed | Project files | Main conversations | Subagent conversations | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| `.codexchat` | Yes | No | Selected records | No | Conversation-only migration or archive |
-| `.codexproject` | Yes | Yes | All linked records in selected projects | Yes | Complete project-workspace migration |
-| App trash | Through the application | No | Selected/affected records | Selected/affected records | Recoverable local removal |
+| Provider | Chat-only package | Full project package | Legacy import-only | App trash |
+| --- | --- | --- | --- | --- |
+| **Codex** | `.codexchat` | `.codexproject` | `.codexpack`, `.codexbundle` | Inside Codex home |
+| **Google Antigravity** | `.agchat` | `.agproject` | — | Inside Antigravity home |
+| **DeepSeek Harness (DSH)** | `.dshchat` | `.dshproject` | — | Inside DSH home |
+| **OpenCode / Claude Code / Gemini CLI** | Read-only in v3.0.0-beta.1 | Read-only in v3.0.0-beta.1 | — | — |
 
-Moving a conversation to the app trash is not the same as creating a formal backup package, and it does not materially reclaim space from the drive containing the Codex data directory. Permanently purging a confirmed-unneeded trash entry releases its stored session data.
+Moving a conversation to app trash is recoverable local removal, not a portable backup, and does not reclaim space until permanently purged.
 
-## Formal package container
+---
 
-`.codexchat` and `.codexproject` are ZIP containers with a `manifest.json`. They also contain one or more internal `.codexbundle` files; `.codexproject` additionally contains one or more `project-files.zip` payloads.
+## Codex formats (`.codexchat`, `.codexproject`, legacy `.codexpack`/`.codexbundle`)
 
-The current writer uses these manifest schema values:
+For Codex, inspection, package creation, dry-run validation, `.jsonl.zst` decoding/recompression, and import are performed by the built-in native C# engine without any third-party migration executable. **Codex CLI 0.148.0+** (or compatible desktop/VS Code bundled runtime) is used only for official conversation deletion and supported legacy-sidebar repair.
+
+### Formal package container
+`.codexchat` and `.codexproject` are ZIP containers with `manifest.json`, one or more internal `.codexbundle` files, and (for `.codexproject`) one or more `project-files.zip` payloads.
 
 | Package shape | Current schema |
 | --- | --- |
@@ -26,98 +37,55 @@ The current writer uses these manifest schema values:
 | One-project `.codexproject` | 3 |
 | Multi-project `.codexchat` or `.codexproject` | 5 |
 
-The schema number is an internal compatibility marker, not an invitation to edit a package manually. Import also supports earlier manifests when their required fields can be validated.
+Before writing project files or Codex data, the native engine verifies entry counts, expanded sizes, declared vs embedded IDs, SHA-256 digests, bundle/project ownership, duplicate/traversal paths, working directories, destination boundaries, and archive structure. Invalid packages fail before commit; interrupted writes use transaction snapshots for rollback.
 
-The manifest records source-project identity, bundle ownership, session lineage, titles, timestamps, subagent status, project payload statistics, and the SHA-256 of each project-file payload. During inspection and import, the native engine verifies the archive entry count and expanded size, declared and embedded conversation IDs, session and project-payload SHA-256 values, bundle/project ownership, duplicate and traversal paths, source working directories, destination boundaries, payload statistics, and archive structure before writing project files or Codex data. Invalid packages fail before commit, and interrupted writes use transaction snapshots for rollback.
+### `.codexchat` vs `.codexproject`
+- **`.codexchat`**: selected main conversations across one or more projects, with no project-directory payload.
+- **`.codexproject`**: project-directory payloads (ordinary files, directory structure, empty directories, last-write timestamps; junctions/symlinks/ACLs/ADS skipped) plus linked main and subagent conversations.
 
-## `.codexchat`
+### Project-path reassociation & identity modes
+- **Path reassociation**: rewrites structured working-directory fields and performs targeted local Codex index / desktop project association updates when mapping to a relocated folder.
+- **Merge by original ID**: matches `(destination project, original source ID)` via lineage metadata, supporting round-trip work across machines.
+- **Copy as new conversations**: assigns fresh Thread IDs and remaps included main/subagent parent-child IDs together.
+- **Paginated & compressed (`.jsonl.zst`) support**:
+  - Compressed `.jsonl.zst` rollouts are decoded in bounded streams (up to **8 GiB** decoded rollout; **512 MiB** per entry when rewriting IDs).
+  - Formal backups store byte-preserving decoded JSONL with checksums; new imports write JSONL, while merges into an existing compressed target recompress atomically under rollback records.
+  - Paginated sessions validate integer `ordinal` continuity and `turn_context` on import. Keep source packages until imported conversations are verified in Codex.
 
-A conversation-only package contains selected **main conversations** and package metadata, but no project-directory payload or subagent conversations. Typical uses include:
+### Project-file conflict modes & resource limits
+- Conflict modes: **Require an empty destination** (safest default), **Keep existing files**, or **Overwrite with backup** (creates a recovery ZIP before overwriting same-name files).
+- Safety limits: at most 50,000 entries and 128 GB expanded per outer package/bundle/payload; 32 GB per entry; 16 MB metadata files; 64 MB single JSONL record during path rewriting; rejects >=16 MB entries with expansion ratio > 10,000:1.
+- Project-file restoration and conversation import are separate phases: if conversation import fails after files were restored, the error lists restored paths and any overwrite recovery backup.
 
-- copying a project folder manually and migrating only its conversations;
-- reconnecting conversations after a project is renamed or moved on the same computer;
-- archiving selected main conversations without duplicating project files.
+---
 
-Selections can span multiple projects. During import, each source project is mapped to its actual destination folder. Conversation files are placed in the current user's normal Codex data directory.
+## Google Antigravity formats (`.agchat`, `.agproject`)
 
-## `.codexproject`
+Antigravity support targets Windows Desktop **2.37.0** SQLite storage (default `%USERPROFILE%\.gemini\antigravity`, including Windows 8.3 short-path normalization). Exit Antigravity before backing up, importing, archiving, deleting, or restoring.
 
-A complete project package contains one or more project-directory payloads, empty-directory metadata, all linked main and subagent conversations, checksums, and source-lineage metadata.
+- **`.agchat`**: stores selected conversation SQLite databases, associated auxiliary files, and matching native summary/index records.
+- **`.agproject`**: adds a single local project directory's file payload using the shared validated project-file conflict layer.
+- **Import semantics**:
+  - Preserves each conversation's **original ID and original project ownership**.
+  - Skips conversations whose history is already contained in the destination.
+  - Merges strictly verified prefix extensions (when the backup contains the full destination history plus newer steps).
+  - **Stops on divergent histories** or unverifiable state rather than overwriting.
+  - **Current limitations**: generating an independent copy with a new ID and reassigning imported history to a different Antigravity project are not supported; restoring project files to a new directory does not change the conversation's recorded Antigravity project ownership.
 
-Project payloads preserve ordinary file contents, directory structure, empty directories, and last-write timestamps. Directory junctions, symbolic links, and other reparse points are skipped. NTFS access-control lists, alternate data streams, and other filesystem-specific metadata are not transferred.
+---
 
-During restore, each project is mapped to a destination folder selected by the user, while conversation files are imported into the current user's normal Codex data directory.
+## DeepSeek Harness formats (`.dshchat`, `.dshproject`)
 
-## Project-path reassociation
+DSH uses the shared outer ZIP and project-file validation/conflict layer with its own conversation manifest (`schema: 1`, `engine: deepseek-harness`), targeting Desktop `0.2.0-rc.2` (`workspace v2` / `session v4`).
 
-Import can rewrite recorded working-directory paths and perform targeted updates to the local Codex task index and desktop project association. This allows conversations to be associated with a copied, renamed, or relocated project instead of remaining tied to the source path.
+- **`.dshchat`**: selected main conversations across projects, no project payload.
+- **`.dshproject`**: selected project directories plus linked main and subagent sessions.
+- Supports session v4 `.jsonl` and multi-frame `.jsonl.zstd` logs (128 MiB per log; 2 million character preview cap; up to 10,000 sessions and 50,000 declared files per session).
+- Supports both lineage merge (accepts prefix continuations, preserves target-only attachments, rejects divergent merges or conflicting same-name attachments) and independent copy with parent-ID remapping.
+- Records transaction manifests in `conversation-manager-trash` for safe rollback and recovery. Real-session writes followed by DSH client restart/resumption have not yet been verified end-to-end; automated write coverage uses synthetic fixtures.
 
-An identical source and destination path is treated as an intentional no-op mapping. A different destination causes the native importer to rewrite only the structured working-directory fields that belong to the imported session.
-
-## Conversation identity modes
-
-### Merge by original ID
-
-Matching is scoped to the destination project plus the source conversation's original ID. The first import receives a local Thread ID and retains source-lineage metadata. Later imports can locate the same lineage and merge new content without sharing a session file with an unrelated project.
-
-This supports round-trip work: migrate from computer A to B, continue on B, create another backup, and merge later content back into the corresponding project on A.
-
-### Copy as new conversations
-
-Every import creates fresh Thread IDs and independent conversation files. When a package contains subagents, main/subagent parent-child IDs are rewritten together. Deleting one copy does not delete another copy.
-
-### Codex history modes
-
-Each imported session keeps its recorded `legacy` or `paginated` history mode. For paginated sessions, import also requires valid JSONL, integer `ordinal` values starting at zero without gaps, and `turn_context` when history records are present. The targeted index write verifies the stored mode together with the session path and project association. Unknown future modes and structurally incomplete paginated sessions fail before a successful import is reported.
-
-Full paginated-history reading and resumption remain dependent on the destination Codex version. Keep the source package until imported conversations have been opened and verified in Codex. The current [Codex app-server documentation](https://developers.openai.com/codex/app-server) describes this capability as experimental and not yet available for full-history reads or resume.
-
-## Legacy inputs
-
-`.codexpack` and raw `.codexbundle` files remain supported for import compatibility. New user-created backups use `.codexchat` or `.codexproject` so their purpose is visible from the extension.
-
-Legacy formats are import-only: the application does not create new `.codexpack` or standalone `.codexbundle` backups.
-
-## Compressed-session limitation
-
-Codex sessions stored as `.jsonl.zst` are currently discoverable only through their index metadata. Their compressed conversation content is not decoded by this release, so these records do not support content preview, creation of a formal `.codexchat`/`.codexproject` backup, or import. Keep the original compressed file and use an uncompressed `.jsonl` source for workflows that require conversation contents.
-
-## Project-file conflict modes
-
-- **Require an empty destination**: safest default; restoration stops if the folder is not empty.
-- **Keep existing files**: adds missing files and leaves same-name destination files unchanged.
-- **Overwrite with backup**: creates a recovery ZIP before overwriting same-name files.
-
-Archive paths, destination boundaries, drive roots, protected folders, free space, duplicate paths, Windows-reserved names, and reparse points are validated before project files are written.
-
-## Resource limits
-
-To keep inspection and import bounded when a package is damaged or untrusted, this release applies these hard limits:
-
-- an outer formal package, an inner conversation bundle, or a project payload may contain at most 50,000 entries and expand to at most 128 GB;
-- a conversation-bundle or project-payload entry may expand to at most 32 GB;
-- outer and conversation metadata files are limited to 16 MB;
-- a JSONL record examined during project-path rewriting is limited to 64 MB;
-- entries of 16 MB or larger with an expansion ratio above 10,000:1 are rejected.
-
-Backup creation applies the matching project-payload limits so the application does not intentionally produce a project package that it cannot later restore. These limits are safety boundaries, not recommended package sizes; very large packages still require enough temporary and destination disk space.
+---
 
 ## Confidentiality
 
-Formal packages and app-trash records are not encrypted. They may contain complete prompts, responses, source code, command output, local paths, environment details, credentials, and secrets. Inspect and transfer them as sensitive files, and never attach a real package to a public issue.
-
-## DeepSeek Harness formats (v1.1.0)
-
-The sections above describe the existing Codex engine. DSH uses the same outer ZIP/path-validated project payload layer, but a separate conversation manifest (`schema: 1`, `engine: deepseek-harness`). Its schema numbering is independent of Codex schemas.
-
-- `.dshchat`: selected main conversations across projects, no project payload.
-- `.dshproject`: selected project directories plus associated main/subagent sessions.
-- `native_sessions` records session identity/origin, cwd, parent, archive/pin state, log name and a SHA-256/length file inventory. Session folders are stored under numbered package folders; native DSH directory encoding is recreated on import.
-- Project payload ZIPs use the shared project-file validation/conflict implementation. Only the selected provider's package is accepted; changing the filename cannot convert its manifest.
-- Merge matches original identity within the destination project, accepts matching/prefix-continuation event histories and rejects forks. Independent copy gives each session a fresh ID and remaps included parent references. A parent absent from the package is detached with a warning.
-- The local `conversation-manager-lineage.json` retains origin information. DSH `conversation-manager-trash` contains deletion batches and write/recovery records; it is not a user-managed formal backup.
-- DSH supports session v4 `.jsonl` and concatenated `.jsonl.zstd` frames, unlike Codex's metadata-only `.jsonl.zst`. Each encoded/decoded log is capped at 128 MiB; previews at 2 million characters; packages at 10,000 sessions and 50,000 declared files per session, in addition to outer ZIP/project limits.
-- Import stages new session data, records original workspace/lineage and moved originals, revalidates the plan, then commits. Recovery refuses to remove changed imported data or overwrite unrelated new workspace state.
-- Project restore and conversation import are separate operations: a subsequent conversation failure can leave already restored project files in place. Overwrite recovery paths are reported.
-
-DSH compatibility is based on Desktop 0.2.0-rc.2, workspace v2 and session v4. Synthetic round-trip/rollback tests do not replace opening and resuming the imported session in the destination client; retain source packages until verified.
+All formal packages, overwrite recovery ZIPs, and app-trash entries are **unencrypted**. Treat them as sensitive files containing prompts, responses, code, paths, and potential secrets; never attach real packages to public issues.

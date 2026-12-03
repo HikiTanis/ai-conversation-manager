@@ -77,9 +77,9 @@ test("project search preserves conversation selection and full backup includes i
   const search = screen.getByRole("textbox", { name: "搜索项目" });
   await user.type(search, "no-such-project");
   expect(screen.getByText("没有匹配的项目")).toBeTruthy();
-  expect(screen.getByText("已选 1 个对话")).toBeTruthy();
+  expect(screen.getByText(/已选 1 条，可备份 1 条，将生成 1 个包/)).toBeTruthy();
   await user.clear(search);
-  await user.click(screen.getByRole("button", { name: "创建备份…" }));
+  await user.click(screen.getByRole("button", { name: "备份所选对话…" }));
   const dialog = screen.getByRole("dialog", { name: "创建备份" });
   expect(within(dialog).getByText("本次备份 1 条对话")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "项目 + 对话" }));
@@ -98,29 +98,24 @@ test("project search preserves conversation selection and full backup includes i
     }),
   );
 });
-test("switching provider clears selection, search, archive and preview state", async () => {
+test("switching inline source filter preserves cross-source selections and supports archive filtering", async () => {
   const user = userEvent.setup();
   render(<App gateway={fakeGateway()} />);
   await screen.findByText("Codex 对话管理功能");
   await user.click(
     screen.getByRole("checkbox", { name: "选择 Codex 对话管理功能" }),
   );
-  expect(screen.getByText("已选 1 个对话")).toBeTruthy();
-  await user.type(
-    screen.getByRole("textbox", { name: "筛选对话" }),
-    "main-demo",
-  );
+  expect(screen.getByText(/已选 1 条，可备份 1 条/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "DSH" }));
   await screen.findByText("DSH 对话管理功能");
-  expect(screen.getByText("已选 0 个对话")).toBeTruthy();
-  expect(
-    (screen.getByRole("textbox", { name: "筛选对话" }) as HTMLInputElement)
-      .value,
-  ).toBe("");
+  // Cross-source selection is preserved across inline source filter changes and reported honestly
+  expect(screen.getByText(/已选 1 条，可备份 1 条/)).toBeTruthy();
+  expect(screen.getByText(/含 1 条在当前筛选之外/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "已归档 (1)" }));
   expect(screen.queryByText("DSH 对话管理功能")).toBeNull();
   expect(screen.getByText("DSH 已归档的界面方案")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "全部 (2)" }));
   await screen.findByText("Codex 对话管理功能");
 });
 test("preview treats conversation content as text and exposes no write command", async () => {
@@ -192,12 +187,12 @@ test("Antigravity restores the provider preference, routes previews and shows it
   );
 });
 test("loading blocks provider changes and a failed read allows retry", async () => {
-  let reject!: (error: Error) => void;
+  const rejects: ((error: Error) => void)[] = [];
   const api: Gateway = {
     read: vi.fn(
       () =>
         new Promise<never>((_resolve, r) => {
-          reject = r;
+          rejects.push(r);
         }),
     ),
   };
@@ -205,7 +200,7 @@ test("loading blocks provider changes and a failed read allows retry", async () 
   expect(
     (screen.getByRole("button", { name: "DSH" }) as HTMLButtonElement).disabled,
   ).toBe(true);
-  reject(new Error("Synthetic read error"));
+  rejects.forEach((r) => r(new Error("Synthetic read error")));
   await screen.findByRole("alert");
   await waitFor(() =>
     expect(
@@ -302,7 +297,11 @@ test("cross-project backup selections survive navigation while delete is limited
   ];
   api.read = vi.fn(
     async (r) =>
-      (r.action === "list" ? catalog : { bytes: 0, files: 0 }) as never,
+      (r.action === "list"
+        ? r.provider === "codex"
+          ? catalog
+          : { provider: r.provider, home: "", projects: [], warnings: [] }
+        : { bytes: 0, files: 0 }) as never,
   );
   api.operate = vi.fn(
     async (r) =>
@@ -319,7 +318,7 @@ test("cross-project backup selections survive navigation while delete is limited
   await user.click(
     screen.getByRole("checkbox", { name: "选择 Other conversation" }),
   );
-  expect(screen.getByText("已选 2 个对话")).toBeTruthy();
+  expect(screen.getByText(/已选 2 条，可备份 2 条，将生成 1 个包/)).toBeTruthy();
   await user.type(screen.getByRole("textbox", { name: "筛选对话" }), "hidden");
   expect(
     (screen.getByRole("button", { name: "删除所选" }) as HTMLButtonElement)
@@ -336,7 +335,7 @@ test("cross-project backup selections survive navigation while delete is limited
     }),
   );
   await user.click(screen.getByRole("button", { name: "关闭操作窗口" }));
-  await user.click(screen.getByRole("button", { name: "创建备份…" }));
+  await user.click(screen.getByRole("button", { name: "备份所选对话…" }));
   const dialog = screen.getByRole("dialog", { name: "创建备份" });
   await user.type(within(dialog).getByRole("textbox"), "E:\\backup.codexchat");
   await user.click(within(dialog).getByRole("button", { name: "创建备份" }));
@@ -345,6 +344,8 @@ test("cross-project backup selections survive navigation while delete is limited
     expect.objectContaining({
       action: "backup",
       ids: ["main-demo", "other-main"],
+      projectIds: [],
+      includeFiles: false,
     }),
   );
 });

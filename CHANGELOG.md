@@ -2,6 +2,27 @@
 
 All notable changes are documented here. The project follows semantic versioning for public releases.
 
+## [3.0.0-beta.1] - 2026-12-03（测试版 / Pre-release）
+
+### 品牌升级与视觉体验
+
+- 正式升级展示名为 **PrismDeck（棱镜台）**，作为 `AI Conversation Manager` 的 v3.0 公开测试版在原仓库持续演进；保留原有应用标识、历史备份格式与旧版 Windows 更新器升级链兼容。
+- 全面落地 Liquid Glass 液态玻璃视觉体系，支持 Windows 11 原生 Acrylic/Mica 材质、浅/深双玻璃主题、透明度档位与零模糊虚拟滚动；新增系统托盘弹出浮窗（支持图钉固定）、透明置顶悬浮球（Orb HUD）、迷你悬浮条与任务栏状态贴片。
+
+### 多 Harness 统一工作区与实时观测
+
+- 新增 **OpenCode**、**Claude Code**、**Gemini CLI** 三个新来源（本测试版只读观测、搜索与历史统计），并与现有 **Codex**、**Google Antigravity**、**DeepSeek Harness（DSH）** 统一接入动态 Harness 注册表。
+- 移除侧栏割裂的软件切换器，升级为**统一跨软件对话库**：默认按规范化工作区路径跨软件聚合（支持切换「按时间线」并记忆偏好，同名目录显示路径尾段，无路径归入「未关联项目」），采用复合会话标识避免跨来源冲突。
+- 支持跨来源/跨筛选保留勾选，清晰区分「备份所选对话…」与独立的「备份整个项目及文件…」；多来源备份按可写来源分别成包，多来源删除逐来源预览且默认保留共享项目目录，任意分组失败时支持仅重试失败组。
+- 重构图形化**实时驾驶舱**：双玻璃速度表与 1/2/5 分钟实时曲线、同源可核对的近期 Token 同心环（明确标注扫描窗口范围）、多源占比彩条与零凭据订阅额度弧形表（Codex 本地 `5h / 7d` + 可选 Claude Code statusline）、按工作区聚合的多源项目消耗排行，支持点击直达对应项目与会话原文并返回保留筛选状态。
+- 重构**用量历史分析台**：彩色来源筛选胶囊、严格由 `requests` 驱动的模型调用脉冲微图、保留缺失断点的平均速度曲线、基于 `ResizeObserver` 的 1:1 像素坐标双轴复合图、联动每日活跃度热力图、交互式模型占比环图与 CSV 导出。
+- 新增基于本地 SQLite FTS5 的可选正文索引（Codex、Antigravity、OpenCode、Claude Code 和 Gemini CLI，`Ctrl+K`）、Markdown 阅读器（代码复制、思考/工具折叠、复制已加载消息为 Markdown）及一键离线模式。
+
+### 更新器与发布链路
+
+- 更新器支持当前版本为语义化预发布版本（如 `3.0.0-beta.1`），稳定版用户不受 Pre-release 干扰，测试版在未来 `v3.0.0` 正式版发布后可自动检测升级。
+- 发布脚本、`.csproj` 与 GitHub Actions 支持语义化 Pre-release 打包与校验。完整说明见 [v3.0.0-beta.1 发布说明](docs/releases/v3.0.0-beta.1.md)。
+
 ## [2.2.1] - 2026-12-02
 
 - 发布 Antigravity 支持，兼容 Windows 为临时目录或数据目录使用的 8.3 短路径。完整功能与导入限制见 [发布说明](docs/releases/v2.2.1.md)。
