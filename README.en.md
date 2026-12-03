@@ -1,12 +1,14 @@
 # PrismDeck (formerly AI Conversation Manager)
 
+**Current preview — v3.0.0-beta.2.** All six sources feed the live gauge. OpenCode supports original-ID import, grouped trash and restore for supported SQLite sessions. Codex usage recognizes per-response records. The Windows taskbar gauge docks beside the clock. [Release notes and limitations](docs/releases/v3.0.0-beta.2.md). The original beta.1 feature overview follows.
+
 > **Beta Pre-release v3.0.0-beta.1**: **AI Conversation Manager** is upgrading to **PrismDeck** — evolving from a local conversation backup utility into a **Liquid Glass AI Agent Cockpit, Usage Analytics Workbench, and Unified Multi-Harness Conversation Vault**.
 >
 > Looking for the current stable release? Download [v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1). Beta builds are published as GitHub Pre-releases and will **not** be auto-pushed to stable v2.1–v2.2.1 users.
 
 **Browse conversations from six AI tools in one Windows app, monitor OpenCode output speed, and back up conversations and projects from Codex, Google Antigravity, and DeepSeek Harness (DSH).**
 
-[简体中文](README.md) · **Beta v3.0.0-beta.1** · [Download Beta](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) · [Release Notes](docs/releases/v3.0.0-beta.1.md) · [Stable v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
+[简体中文](README.md) · **Beta v3.0.0-beta.2** · [Download Beta](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.2) · [Release Notes](docs/releases/v3.0.0-beta.2.md) · [Stable v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
 
 PrismDeck is the v3.0 evolution of `AI Conversation Manager` (originally `Codex Conversation Manager`), continuing in `HikiTanis/ai-conversation-manager` with full compatibility for existing backup formats and the legacy Windows in-app updater upgrade path. PrismDeck is an independent community project unaffiliated with OpenAI, Anthropic, DeepSeek, Google, or OpenCode.
 
@@ -36,7 +38,7 @@ PrismDeck is the v3.0 evolution of `AI Conversation Manager` (originally `Codex 
 
 ## Downloads & Installation
 
-Download from [v3.0.0-beta.1 Pre-release](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) (or [v2.2.1 Stable](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)):
+Download from [v3.0.0-beta.2 Pre-release](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.2) (or [v2.2.1 Stable](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)):
 
 - `AI-Conversation-Manager-3.0.0-beta.1-Windows-x64-Setup.exe`: per-user bilingual NSIS installer (installs as **PrismDeck**).
 - `AI-Conversation-Manager-3.0.0-beta.1-Windows-x64-Portable.zip`: extract the entire folder and run `Start.cmd` or `conversation-manager-desktop.exe`.

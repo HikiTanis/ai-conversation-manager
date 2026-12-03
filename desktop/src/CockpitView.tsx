@@ -991,7 +991,7 @@ function LiveHero({
           <div className="hero-meta">
             <strong className="hero-session-title">
               {live.sessionTitle ||
-                t("当前无正在生成的流式会话", "No active streaming session")}
+                (live.active ? live.model || live.provider : t("当前无正在生成的流式会话", "No active streaming session"))}
             </strong>
             <small className="muted">
               {live.note}

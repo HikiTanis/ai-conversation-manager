@@ -1,6 +1,6 @@
 [package]
 name = "conversation-manager-desktop"
-version = "3.0.0-beta.1"
+version = "3.0.0-beta.2"
 description = "PrismDeck (formerly AI Conversation Manager) - Live AI Agent Cockpit and Local Conversation Vault"
 authors = ["HikiTanis"]
 edition = "2021"
@@ -23,6 +23,8 @@ chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 walkdir = "2"
 tokio = { version = "1", features = ["time"] }
+ruzstd = "0.8"
+notify = "8"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

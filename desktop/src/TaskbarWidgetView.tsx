@@ -50,8 +50,8 @@ export function TaskbarWidgetView() {
           <small>tok/s</small>
         </span>
         <span className="tb-sep" />
-        <span className="tb-today">
-          <small>今</small>
+        <span className="tb-today" title="今天所有来源的输出 Token（本地时区）">
+          <small>今出</small>
           <strong>{todayOut != null ? formatTokens(todayOut) : "—"}</strong>
         </span>
       </button>

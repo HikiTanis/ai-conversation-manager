@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.0-beta.2
+
+六来源实时测速、Codex 响应用量去重、OpenCode 会话导入与回收站、Windows 任务栏停靠与浮窗拖动。详见 [Beta 2 发布说明](docs/releases/v3.0.0-beta.2.md)。
+
 All notable changes are documented here. The project follows semantic versioning for public releases.
 
 ## [3.0.0-beta.1] - 2026-12-03（测试版 / Pre-release）

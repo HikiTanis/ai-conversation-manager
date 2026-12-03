@@ -146,7 +146,7 @@ pub fn default_home_for(provider: &str) -> PathBuf {
             if let Some(env_path) = std::env::var_os("OPENCODE_DATA_DIR") {
                 return PathBuf::from(env_path);
             }
-            let xdg = home.join(".local").join("share").join("opencode");
+            let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(||home.join(".local/share")).join("opencode");
             if xdg.exists() {
                 return xdg;
             }
@@ -160,8 +160,12 @@ pub fn default_home_for(provider: &str) -> PathBuf {
         }
         "gemini-cli" => std::env::var_os("GEMINI_CLI_HOME")
             .map(PathBuf::from)
+            .map(|path| {
+                let nested = path.join(".gemini/tmp");
+                if nested.is_dir() { nested } else { path }
+            })
             .unwrap_or_else(|| home.join(".gemini").join("tmp")),
-        "dsh" => std::env::var_os("DSH_MANAGER_HOME")
+        "dsh" => std::env::var_os("DSH_MANAGER_HOME").or_else(|| std::env::var_os("DSH_HOME"))
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".dsh")),
         "antigravity" => std::env::var_os("ANTIGRAVITY_MANAGER_HOME")
@@ -252,69 +256,69 @@ pub fn discover_harnesses(custom_homes: &HashMap<String, String>) -> Vec<Harness
                     quota: false,
                     tool_trace: true,
                     preview: true,
-                    backup_import: false,
-                    delete_trash: false,
-                    archive: false,
+                    backup_import: true,
+                    delete_trash: true,
+                    archive: true,
                     repair_recover: false,
                     mac_write_gated: !is_win,
                 },
                 "claude-code" => HarnessCapabilities {
-                    live_speed: false,
+                    live_speed: true,
                     token_usage: true,
                     quota: true,
                     tool_trace: true,
                     preview: true,
-                    backup_import: false,
-                    delete_trash: false,
-                    archive: false,
+                    backup_import: true,
+                    delete_trash: true,
+                    archive: true,
                     repair_recover: false,
                     mac_write_gated: !is_win,
                 },
                 "gemini-cli" => HarnessCapabilities {
-                    live_speed: false,
+                    live_speed: true,
                     token_usage: true,
                     quota: false,
                     tool_trace: true,
                     preview: true,
-                    backup_import: false,
-                    delete_trash: false,
-                    archive: false,
+                    backup_import: true,
+                    delete_trash: true,
+                    archive: true,
                     repair_recover: false,
                     mac_write_gated: !is_win,
                 },
                 "codex" => HarnessCapabilities {
-                    live_speed: false,
+                    live_speed: true,
                     token_usage: true,
                     quota: true,
                     tool_trace: true,
                     preview: true,
                     backup_import: win_legacy,
                     delete_trash: win_legacy,
-                    archive: false,
+                    archive: true,
                     repair_recover: win_legacy,
                     mac_write_gated: !is_win,
                 },
                 "antigravity" => HarnessCapabilities {
-                    live_speed: false,
+                    live_speed: true,
                     token_usage: true,
                     quota: false,
                     tool_trace: true,
                     preview: true,
                     backup_import: win_legacy,
                     delete_trash: win_legacy,
-                    archive: win_legacy,
+                    archive: true,
                     repair_recover: win_legacy,
                     mac_write_gated: !is_win,
                 },
                 "dsh" => HarnessCapabilities {
-                    live_speed: false,
-                    token_usage: false,
+                    live_speed: true,
+                    token_usage: true,
                     quota: false,
                     tool_trace: false,
                     preview: true,
                     backup_import: win_legacy,
                     delete_trash: win_legacy,
-                    archive: win_legacy,
+                    archive: true,
                     repair_recover: win_legacy,
                     mac_write_gated: !is_win,
                 },
@@ -994,11 +998,11 @@ fn read_codex_native_catalog(home: &Path) -> Result<NativeCatalog, String> {
                 continue;
             }
             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            if !name.ends_with(".jsonl") {
+            if !crate::codex_log::accepts(p) {
                 continue;
             }
             let Ok(meta) = fs::metadata(p) else { continue };
-            let Ok(file) = fs::File::open(p) else { continue };
+            let Ok(file) = crate::codex_log::open(p) else { continue };
             let reader = BufReader::new(file);
 
             let mut id = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -1062,7 +1066,7 @@ fn read_codex_native_catalog(home: &Path) -> Result<NativeCatalog, String> {
                 updated,
                 bytes: meta.len(),
                 source: "Codex".to_string(),
-                compressed: false,
+                compressed: name.ends_with(".zst"),
             });
         }
     }
@@ -1107,43 +1111,32 @@ fn read_dsh_native_catalog(home: &Path) -> Result<NativeCatalog, String> {
         })
         .unwrap_or_default();
 
-    if let Some(workspaces) = ws.pointer("/tables/workspaces").and_then(|v| v.as_object()) {
-        for (ws_id, item) in workspaces {
-            let path = item.get("path").and_then(|s| s.as_str()).unwrap_or("").to_string();
-            let title = item
-                .get("title")
-                .and_then(|s| s.as_str())
-                .map(String::from)
-                .unwrap_or_else(|| project_title_from_path(&path));
-            let mut sessions = Vec::new();
-            if let Some(sids) = item.get("sessionIds").and_then(|v| v.as_array()) {
-                for sid in sids.iter().filter_map(|v| v.as_str()) {
-                    sessions.push(NativeSession {
-                        id: sid.to_string(),
-                        title: sid.to_string(),
-                        path: home.join("sessions").to_string_lossy().to_string(),
-                        archived: archived.contains(sid),
-                        subagent: false,
-                        parent_id: None,
-                        parent_title: None,
-                        updated: String::new(),
-                        bytes: 0,
-                        source: "DSH".to_string(),
-                        compressed: false,
-                    });
-                }
+    let mut membership = HashMap::new();
+    if let Some(workspaces) = ws.pointer("/tables/workspaces").and_then(Value::as_object) {
+        for (key,w) in workspaces {
+            let path=w["path"].as_str().unwrap_or("").to_owned();
+            let title=w["title"].as_str().map(String::from).unwrap_or_else(||project_title_from_path(&path));
+            for id in w["sessionIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                membership.insert(id.to_owned(),key.clone());
             }
-            projects_map.insert(
-                ws_id.clone(),
-                NativeProject {
-                    id: ws_id.clone(),
-                    title,
-                    path,
-                    sessions,
-                    can_backup_files: false,
-                },
-            );
+            projects_map.insert(key.clone(),NativeProject {id:key.clone(),title,path,sessions:Vec::new(),can_backup_files:false});
         }
+    }
+    for log in crate::history::history_paths("dsh",home) {
+        let Ok(header)=crate::dsh_log::header(&log) else {continue};
+        let id=header["id"].as_str().unwrap_or_default();
+        let cwd=header["cwd"].as_str().unwrap_or("");
+        let key=membership.get(id).cloned().or_else(||projects_map.values().find(|p|p.path==cwd).map(|p|p.id.clone()))
+            .unwrap_or_else(||format!("cwd:{cwd}"));
+        let project=projects_map.entry(key.clone()).or_insert_with(||NativeProject {
+            id:key,title:project_title_from_path(cwd),path:cwd.into(),sessions:Vec::new(),can_backup_files:false });
+        let meta=fs::metadata(&log).ok();
+        let updated=meta.as_ref().and_then(|m|m.modified().ok()).map(|t|DateTime::<Utc>::from(t).to_rfc3339()).unwrap_or_default();
+        let parent_id=header["parentSession"].as_str().map(String::from);
+        project.sessions.push(NativeSession {id:id.into(),title:id.into(),path:log.to_string_lossy().into_owned(),
+            archived:archived.contains(id), subagent:parent_id.is_some() || header["origin"]=="subagent",parent_id,
+            parent_title:None,updated,bytes:meta.map(|m|m.len()).unwrap_or(0),source:"DSH".into(),
+            compressed:log.extension().is_some_and(|e|e=="zstd") });
     }
     Ok(NativeCatalog {
         provider: "dsh".to_string(),
@@ -1234,6 +1227,7 @@ pub fn read_native_messages(
         "claude-code" => load_claude_code_messages(&home, session_id, session_path),
         "gemini-cli" => load_gemini_cli_messages(&home, session_id, session_path),
         "antigravity" => load_antigravity_transcript_messages(&home, session_id, session_path),
+        "dsh" => load_dsh_messages(&home, session_id, session_path),
         "codex" => load_codex_messages(&home, session_id, session_path),
         _ => Err(format!("Native preview not supported for provider: {provider}")),
     }
@@ -1296,6 +1290,36 @@ fn cap_message(text: String) -> (String, bool) {
     } else {
         (text, false)
     }
+}
+
+fn load_dsh_messages(home: &Path, session_id: &str, session_path: Option<&str>) -> Result<Vec<NativeMessage>, String> {
+    let root = home.join("sessions").canonicalize().map_err(|e|e.to_string())?;
+    let path = Path::new(session_path.ok_or("Missing DSH session path")?).canonicalize().map_err(|e|e.to_string())?;
+    if !path.starts_with(root) || !matches!(path.file_name().and_then(|s|s.to_str()), Some("session.v4.jsonl" | "session.v4.jsonl.zstd")) {
+        return Err("Invalid DSH session path".into());
+    }
+    let mut messages = Vec::new();
+    let mut matches = false;
+    crate::dsh_log::read_records(&path, |v| {
+        if v["type"] == "session" {
+            matches = v["id"] == session_id && v["version"] == 4;
+            return;
+        }
+        if !matches {return;}
+        let data = v.pointer("/data/message").unwrap_or(&v["data"]);
+        let role = match v["type"].as_str() {
+            Some("user/message") if data.pointer("/source/kind").and_then(Value::as_str).is_none_or(|k|k=="user") => "user",
+            Some("assistant/message") => "assistant",
+            _ => return,
+        };
+        let (text,truncated) = cap_message(extract_text_from_value(&data["content"]));
+        if text.is_empty() {return;}
+        messages.push(NativeMessage { role: role.into(), text, truncated,
+            time: v["time"].as_i64().and_then(chrono::DateTime::from_timestamp_millis).map(|d|d.to_rfc3339()).unwrap_or_default(),
+            model: data.pointer("/source/model").and_then(Value::as_str).map(String::from), thinking: None, tool_calls: None });
+    }).map_err(|e|e.to_string())?;
+    if !matches {return Err("DSH session header mismatch".into());}
+    Ok(messages)
 }
 
 fn load_opencode_messages(home: &Path, session_id: &str) -> Result<Vec<NativeMessage>, String> {
@@ -1699,11 +1723,11 @@ fn load_codex_messages(
 ) -> Result<Vec<NativeMessage>, String> {
     let path = session_path
         .map(PathBuf::from)
-        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("jsonl"))
+        .filter(|p| p.is_file() && crate::codex_log::accepts(p))
         .or_else(|| find_file_containing_id(&home.join("sessions"), session_id, "jsonl"))
         .ok_or_else(|| format!("Codex JSONL session not found: {session_id}"))?;
 
-    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let file = crate::codex_log::open(&path).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for line in BufReader::new(file).lines().flatten() {
         let Ok(v) = serde_json::from_str::<Value>(&line) else {

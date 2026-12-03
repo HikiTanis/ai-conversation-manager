@@ -15,8 +15,15 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
+mod codex_log;
+mod dsh_log;
 mod harnesses;
 mod history;
+mod local_archive;
+mod local_live;
+mod native_export;
+mod native_trash;
+mod opencode_store;
 mod report_cache;
 mod search_index;
 mod telemetry;
@@ -326,17 +333,6 @@ async fn run_operation(
     app: tauri::AppHandle,
     request: OperationRequest,
 ) -> Result<serde_json::Value, String> {
-    if !request.provider.uses_legacy_windows_bridge() {
-        return Err(if cfg!(target_os = "macos") {
-            "macOS Alpha 版当前仅开放发现、预览、用量观测与搜索；归档、删除与导入将逐项验证后放行。"
-                .into()
-        } else {
-            format!(
-                "数据源 {} 当前为只读观测与预览模式，暂不执行写入/删除事务。",
-                request.provider.as_str()
-            )
-        });
-    }
     ReadRequest {
         action: Action::List,
         provider: request.provider.clone(),
@@ -348,6 +344,89 @@ async fn run_operation(
         offset: None,
     }
     .validate()?;
+    let native_files = matches!(request.provider, Provider::ClaudeCode | Provider::GeminiCli | Provider::Opencode);
+    let export = (native_files || request.provider == Provider::Opencode)
+        && matches!(request.action, Operation::Backup);
+    let import = native_files
+        && matches!(
+            request.action,
+            Operation::Inspect | Operation::Import | Operation::PackageInfo
+        );
+    let trash = native_files
+        && matches!(
+            request.action,
+            Operation::PlanDelete
+                | Operation::Delete
+                | Operation::Trash
+                | Operation::Restore
+                | Operation::Purge
+        );
+    let archive = (!request.provider.uses_legacy_windows_bridge()
+        || request.provider == Provider::Codex)
+        && matches!(request.action, Operation::Archive | Operation::Unarchive);
+    if export || import || trash || archive {
+        let db = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("vault.sqlite");
+        if OPERATING.swap(true, Ordering::SeqCst) {
+            return Err("Another operation is running".into());
+        }
+        let guard = OperationGuard;
+        let changed = matches!(
+            request.action,
+            Operation::Import | Operation::Delete | Operation::Restore | Operation::Purge
+        );
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let _guard = guard;
+            let provider = request.provider.as_str();
+            let result = if export {
+                native_export::export(&request).map_err(|e| e.to_string())?
+            } else if import {
+                native_export::import(&request).map_err(|e| e.to_string())?
+            } else if trash {
+                if request.provider == Provider::Opencode { opencode_store::operate(&request) } else { native_trash::operate(&request) }.map_err(|e| e.to_string())?
+            } else {
+                let home = request
+                    .home
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .unwrap_or_else(|| {
+                        harnesses::default_home_for(provider)
+                            .to_string_lossy()
+                            .into_owned()
+                    });
+                let ids = request.ids.as_deref().unwrap_or_default();
+                local_archive::set(
+                    &db,
+                    provider,
+                    &home,
+                    ids,
+                    matches!(request.action, Operation::Archive),
+                )?;
+                serde_json::json!({"count":ids.len()})
+            };
+            if matches!(request.action, Operation::Delete) {
+                let ids: Vec<String> = serde_json::from_value(result["affectedIds"].clone())
+                    .map_err(|e| e.to_string())?;
+                search_index::purge_sessions(&search_index::index_db_path(), provider, &ids)?;
+            }
+            Ok::<_, String>(result)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        if changed {
+            if let Ok(mut config) = app.state::<AppRuntimeState>().settings.lock() {
+                config.reports = Arc::default();
+            }
+        }
+        return Ok(result);
+    }
+    if !request.provider.uses_legacy_windows_bridge() {
+        return Err(format!("{} 尚未接入此操作", request.provider.as_str()));
+    }
     let purge_target = matches!(request.action, Operation::Delete | Operation::Purge).then(|| {
         let mut ids = request.ids.clone().unwrap_or_default();
         if let Some(single) = &request.id {
@@ -405,6 +484,44 @@ async fn read_catalog(
     request: ReadRequest,
 ) -> Result<serde_json::Value, String> {
     request.validate()?;
+    if matches!(request.action, Action::List) {
+        let state = app.state::<AppRuntimeState>();
+        let provider = request.provider.as_str();
+        let selected = request.home.as_deref().filter(|s| !s.trim().is_empty());
+        let changed = {
+            let mut homes = state
+                .custom_homes
+                .lock()
+                .map_err(|_| "State lock poisoned")?;
+            if homes.get(provider).map(String::as_str) == selected {
+                false
+            } else {
+                if let Some(path) = selected {
+                    homes.insert(provider.to_owned(), path.to_owned());
+                } else {
+                    homes.remove(provider);
+                }
+                true
+            }
+        };
+        if changed {
+            let _edit = state
+                .settings_write
+                .lock()
+                .map_err(|_| "State lock poisoned")?;
+            let settings = {
+                let mut config = state.settings.lock().map_err(|_| "State lock poisoned")?;
+                config.reports = Arc::default();
+                config.privacy.clone()
+            };
+            restart_live_monitor(&app, &state, &settings);
+        }
+    }
+    let archive_db = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("vault.sqlite");
     if !request.provider.uses_legacy_windows_bridge() {
         return tauri::async_runtime::spawn_blocking(move || {
             let p = request.provider.as_str();
@@ -412,7 +529,9 @@ async fn read_catalog(
             match request.action {
                 Action::List => {
                     let cat = harnesses::read_native_catalog(p, home, &request.language)?;
-                    serde_json::to_value(cat).map_err(|e| e.to_string())
+                    let mut catalog = serde_json::to_value(cat).map_err(|e| e.to_string())?;
+                    local_archive::apply(&archive_db, p, &mut catalog)?;
+                    Ok(catalog)
                 }
                 Action::Preview => {
                     let sid = request.id.as_deref().unwrap_or("");
@@ -438,9 +557,16 @@ async fn read_catalog(
         .map_err(|e| e.to_string())?;
     }
     let engine = engine_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || execute(engine, request))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let overlay = request.provider == Provider::Codex && matches!(request.action, Action::List);
+        let mut result = execute(engine, request)?;
+        if overlay {
+            local_archive::apply(&archive_db, "codex", &mut result)?;
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -632,7 +758,7 @@ async fn save_privacy_settings(
             || previous.opencode_sse_enabled != settings.opencode_sse_enabled
             || previous.opencode_sse_url != settings.opencode_sse_url
         {
-            restart_opencode_sse(&app, &state, &settings);
+            restart_live_monitor(&app, &state, &settings);
         }
         if previous.orb_enabled != settings.orb_enabled {
             let _ = window_shell::ensure_orb_window(&app, settings.orb_enabled);
@@ -793,10 +919,7 @@ async fn set_popover_pinned(
 }
 
 #[tauri::command]
-async fn set_frameless_titlebar(
-    app: tauri::AppHandle,
-    enabled: bool,
-) -> Result<bool, String> {
+async fn set_frameless_titlebar(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     window_shell::set_frameless_titlebar(&app, enabled)
 }
 
@@ -832,7 +955,7 @@ async fn focus_session(
     window_shell::focus_session_in_main(&app, provider, session_id, session_path)
 }
 
-fn restart_opencode_sse(
+fn restart_live_monitor(
     app: &tauri::AppHandle,
     state: &AppRuntimeState,
     settings: &search_index::PrivacyAndSearchSettings,
@@ -849,12 +972,8 @@ fn restart_opencode_sse(
             sse_url: settings.opencode_sse_url.clone(),
             note: if !settings.telemetry_enabled {
                 "本地用量监控已暂停"
-            } else if settings.offline_mode {
-                "离线模式，实时连接已暂停"
-            } else if enabled {
-                "等待 OpenCode 实时连接"
             } else {
-                "OpenCode 实时连接未启用"
+                "等待本地会话活动"
             }
             .into(),
             ..Default::default()
@@ -869,28 +988,92 @@ fn restart_opencode_sse(
             let _ = app.emit("prism://live-series-cleared", ());
         }
         publish_live(app, state, &reset);
-        if enabled {
+        if settings.telemetry_enabled {
             let stop = Arc::new(AtomicBool::new(false));
             *stop_guard = Some(stop.clone());
             let app_handle = app.clone();
+            let current = stop.clone();
+            let local_app = app.clone();
+            let inputs = Arc::new(Mutex::new(LiveInputs {
+                local: None,
+                sse: reset.clone(),
+            }));
+            let local_inputs = inputs.clone();
+            let homes = state
+                .custom_homes
+                .lock()
+                .map(|h| h.clone())
+                .unwrap_or_default();
+            local_live::spawn(stop.clone(), homes, move |sample| {
+                apply_live_sample(&local_app, &current, &local_inputs, sample, false);
+            });
+            if !enabled {
+                return;
+            }
             telemetry::spawn_opencode_sse_listener(
                 settings.opencode_sse_url.clone(),
-                state.live.clone(),
+                Arc::new(Mutex::new(reset)),
                 stop.clone(),
-                move |live| {
-                    let state = app_handle.state::<AppRuntimeState>();
-                    if let Ok(guard) = state.sse_stop.lock() {
-                        if guard
-                            .as_ref()
-                            .is_some_and(|current| Arc::ptr_eq(current, &stop))
-                        {
-                            publish_live(&app_handle, &state, &live);
-                        }
-                    };
-                },
+                move |sample| apply_live_sample(&app_handle, &stop, &inputs, sample, true),
             );
         }
     }
+}
+
+struct LiveInputs {
+    local: Option<telemetry::LiveSpeedState>,
+    sse: telemetry::LiveSpeedState,
+}
+
+impl LiveInputs {
+    fn update(
+        &mut self,
+        sample: telemetry::LiveSpeedState,
+        from_sse: bool,
+    ) -> telemetry::LiveSpeedState {
+        if from_sse {
+            self.sse = sample;
+        } else {
+            self.local = Some(sample);
+        }
+        let local = self.local.as_ref().filter(|s| s.active);
+        let mut current = match local {
+            Some(s)
+                if !self.sse.active
+                    || (s.provider != "opencode" && s.updated_at_ms > self.sse.updated_at_ms) =>
+            {
+                s.clone()
+            }
+            _ => self.sse.clone(),
+        };
+        current.sse_url.clone_from(&self.sse.sse_url);
+        current.sse_connected = self.sse.sse_connected;
+        current
+    }
+}
+
+fn apply_live_sample(
+    app: &tauri::AppHandle,
+    generation: &Arc<AtomicBool>,
+    inputs: &Mutex<LiveInputs>,
+    sample: telemetry::LiveSpeedState,
+    from_sse: bool,
+) {
+    let state = app.state::<AppRuntimeState>();
+    let Ok(guard) = state.sse_stop.lock() else {
+        return;
+    };
+    if !guard.as_ref().is_some_and(|s| Arc::ptr_eq(s, generation)) {
+        return;
+    }
+    let Ok(mut inputs) = inputs.lock() else {
+        return;
+    };
+    let sample = inputs.update(sample, from_sse);
+    if let Ok(mut live) = state.live.lock() {
+        *live = sample.clone();
+    }
+    publish_live(app, &state, &sample);
 }
 
 fn record_live_sample(
@@ -979,7 +1162,7 @@ fn main() {
             }
             let _ = window_shell::setup_tray(app.handle());
             let state = app.state::<AppRuntimeState>();
-            restart_opencode_sse(app.handle(), &state, &initial_settings);
+            restart_live_monitor(app.handle(), &state, &initial_settings);
 
             // Auto-spawn Circular Liquid Glass Orb & Windows Taskbar Embedded Pill when enabled!
             if initial_settings.orb_enabled {

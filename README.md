@@ -1,12 +1,14 @@
 # PrismDeck（棱镜台）· 原 AI Conversation Manager
 
+**当前测试版 v3.0.0-beta.2** 支持六来源测速、OpenCode 原 ID 导入与会话回收站、Codex 新版用量统计，以及时钟旁的 Windows 任务栏读数。见[发布说明与限制](docs/releases/v3.0.0-beta.2.md)。下表保留首版 beta.1 的能力记录。
+
 > **测试版 v3.0.0-beta.1（Pre-release）**：**AI Conversation Manager** 正式升级更名为 **PrismDeck（棱镜台）**，从本地对话备份工具演进为**液态玻璃质感的多 AI Coding Harness 实时驾驶舱、用量分析台与统一对话金库**。
 >
 > 生产环境保守用户可继续使用当前稳定版 [v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)；测试版作为 GitHub Pre-release 发布，不会自动推送给 v2.1–v2.2.1 稳定版用户。
 
 **在一个 Windows 桌面应用中浏览六种 AI 工具的对话，观测 OpenCode 实时输出速度，并备份 Codex、Google Antigravity 与 DeepSeek Harness（DSH）的对话和项目。**
 
-[English](README.en.md) · **测试版 v3.0.0-beta.1** · [下载测试版](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) · [v3.0.0-beta.1 更新说明](docs/releases/v3.0.0-beta.1.md) · [稳定版 v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
+[English](README.en.md) · **测试版 v3.0.0-beta.2** · [下载测试版](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.2) · [v3.0.0-beta.2 更新说明](docs/releases/v3.0.0-beta.2.md) · [稳定版 v2.2.1](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)
 
 本项目是 `AI Conversation Manager`（原 `Codex Conversation Manager`）的 v3.0 升级版本，继续在原仓库 `HikiTanis/ai-conversation-manager` 维护，并保留对所有历史备份格式与旧版更新升级链的兼容。本项目为独立社区工具，与 OpenAI、Anthropic、DeepSeek、Google 及 OpenCode 无隶属关系。
 
@@ -36,7 +38,7 @@
 
 ## 下载与运行
 
-在 [v3.0.0-beta.1 Pre-release](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.1) 下载测试版（如需稳定版，请前往 [v2.2.1 Releases](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)）：
+在 [v3.0.0-beta.2 Pre-release](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v3.0.0-beta.2) 下载测试版（如需稳定版，请前往 [v2.2.1 Releases](https://github.com/HikiTanis/ai-conversation-manager/releases/tag/v2.2.1)）：
 
 | 文件 | 用途 |
 | --- | --- |

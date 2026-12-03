@@ -297,7 +297,7 @@ pub fn toggle_popover_window(app: &AppHandle) -> Result<bool, String> {
         if now.saturating_sub(LAST_POPOVER_BLUR_MS.load(Ordering::SeqCst)) < 220 {
             return Ok(false);
         }
-        position_popover_above_taskbar(&pop);
+        // Keep the position chosen by dragging while this window exists.
         set_visible(&pop, true)?;
         pop.set_focus().map_err(|e| e.to_string())?;
         return Ok(true);
@@ -483,6 +483,20 @@ pub fn dock_to_windows_taskbar(win: &WebviewWindow, offset_x: i32) {
         let tray_h = (tray_rect.bottom - tray_rect.top).max(h_px);
         let x = (anchor_right - w_px).saturating_add(offset_x).max(tray_rect.left + 8);
         let y = tray_rect.top + (tray_h - h_px) / 2;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetParent,SetParent,GetWindowLongPtrW,SetWindowLongPtrW,GWL_STYLE,WS_CHILD,WS_POPUP,HWND_TOP,SWP_FRAMECHANGED};
+        let widget = hwnd.0 as _;
+        if GetParent(widget) != tray_hwnd {
+            let old=GetWindowLongPtrW(widget,GWL_STYLE);
+            SetWindowLongPtrW(widget,GWL_STYLE,(old & !(WS_POPUP as isize)) | WS_CHILD as isize);
+            SetParent(widget,tray_hwnd);
+            if GetParent(widget)!=tray_hwnd {SetWindowLongPtrW(widget,GWL_STYLE,old);}
+        }
+        if GetParent(widget)==tray_hwnd {
+            let mut current:RECT=std::mem::zeroed();
+            if GetWindowRect(widget,&mut current)!=0 && (current.left,current.top,current.right,current.bottom)==(x,y,x+w_px,y+h_px) {return;}
+            SetWindowPos(widget,HWND_TOP,x-tray_rect.left,y-tray_rect.top,w_px,h_px,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+            return;
+        }
         let mut current: RECT = std::mem::zeroed();
         if GetWindowRect(hwnd.0 as _, &mut current) != 0
             && (current.left, current.top, current.right, current.bottom)

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useWindowDrag } from "./useWindowDrag";
 import { isTauri } from "@tauri-apps/api/core";
 import { gateway } from "./gateway";
 import { demoGateway } from "./demo";
@@ -19,7 +19,7 @@ export function OrbHudView() {
   const api = isTauri() ? gateway : demoGateway;
   useWidgetAppearance("hud-mode");
   const live = useLiveTelemetry(api);
-  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const drag = useWindowDrag(() => void api.togglePopover?.());
   const speed = measuredRate(live);
   const speedRatio = Math.min(1, (speed ?? 0) / 120);
   const totalTicks = 32;
@@ -34,20 +34,8 @@ export function OrbHudView() {
     <div className="orb-stage">
       <div
         className={`liquid-orb ${live?.active ? "active" : ""}`}
-        data-tauri-drag-region
+        {...drag}
         title={`单击展开实时浮窗 · 双击打开主工作台 · 按住拖动 · ${provenanceLabel(live?.speedProvenance ?? "unavailable", "zh")}`}
-        onPointerDown={(e) => {
-          pointerStart.current = { x: e.screenX, y: e.screenY };
-        }}
-        onPointerUp={(e) => {
-          if (!pointerStart.current) return;
-          const dx = Math.abs(e.screenX - pointerStart.current.x);
-          const dy = Math.abs(e.screenY - pointerStart.current.y);
-          pointerStart.current = null;
-          if (dx < 5 && dy < 5) {
-            void api.togglePopover?.();
-          }
-        }}
         onDoubleClick={() => void api.openPage?.("cockpit")}
       >
         <svg className="orb-ticks" viewBox="0 0 100 100" aria-hidden="true">
@@ -83,7 +71,7 @@ export function OrbHudView() {
           })}
         </svg>
         <div className="orb-lens-inner" aria-hidden="true" />
-        <div className="orb-core num" data-tauri-drag-region>
+        <div className="orb-core num">
           <strong className="orb-num">{formatLiveRate(live) ?? "—"}</strong>
           <span className="orb-unit">tok/s</span>
           <span className="orb-status">{statusLabel}</span>

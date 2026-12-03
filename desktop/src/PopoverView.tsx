@@ -1,3 +1,4 @@
+import { useWindowDrag } from "./useWindowDrag";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   CurrentLive,
@@ -116,9 +117,10 @@ export function PopoverView({ customApi }: { customApi?: Gateway } = {}) {
   );
   const shownRows = expanded ? treeRows : treeRows.slice(0, 7);
 
+  const drag = useWindowDrag();
   return (
     <LiveProvider api={api}>
-      <div className="popover-shell">
+      <div className="popover-shell" {...drag}>
         <PopoverHero
           api={api}
           pinned={pinned}
@@ -318,7 +320,7 @@ function PopoverHero({
     : "当前会话状态：空闲";
 
   return (
-    <div className="pop-hero" data-tauri-drag-region>
+    <div className="pop-hero">
       <GlassSpeedDial
         speed={speed}
         active={Boolean(live?.active)}

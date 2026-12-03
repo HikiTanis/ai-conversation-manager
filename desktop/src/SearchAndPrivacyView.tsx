@@ -742,7 +742,7 @@ export function SettingsAndPrivacyView({
                   {h.detected ? t("已发现", "Detected") : t("未检测到", "Not found")}
                 </span>
                 {h.capabilities.liveSpeed && (
-                  <span className="chip chip-accent">SSE Live</span>
+                  <span className="chip chip-accent">{t("实时速度", "Live speed")}</span>
                 )}
                 {h.capabilities.tokenUsage && (
                   <span className="chip chip-subtle">Tokens</span>

@@ -268,6 +268,17 @@ fn collect_antigravity_events(path: &Path, out: &mut Vec<RawEvent>) {
     }
 }
 
+fn collect_dsh_events(path: &Path, out: &mut Vec<RawEvent>) {
+    let Ok(detail) = crate::dsh_log::parse_detail(path) else { return };
+    for call in detail.model_calls {
+        let Some((date,timestamp_ms)) = event_time(&call.timestamp) else { continue };
+        out.push(RawEvent { date, timestamp_ms, provider: "dsh".into(), session_id: detail.summary.session_id.clone(),
+            parent_id: detail.summary.parent_id.clone(), model: call.model.unwrap_or_else(|| "dsh".into()), effort: "unrecorded".into(),
+            input_tokens: call.input_tokens, output_tokens: call.output_tokens, cache_read_tokens: call.cache_read_tokens,
+            api_usd: call.api_estimated_usd, tok_per_sec: call.tok_per_sec });
+    }
+}
+
 fn collect_opencode_events(db_path: &Path, out: &mut Vec<RawEvent>) {
     if !db_path.is_file() {
         return;
@@ -375,7 +386,7 @@ fn collect_opencode_events(db_path: &Path, out: &mut Vec<RawEvent>) {
 }
 
 fn collect_codex_events(p: &Path, out: &mut Vec<RawEvent>) {
-    let Ok(file) = fs::File::open(p) else { return };
+    let Ok(file) = crate::codex_log::open(p) else { return };
     let mut sid = p
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -383,7 +394,7 @@ fn collect_codex_events(p: &Path, out: &mut Vec<RawEvent>) {
     let mut parent_id: Option<String> = None;
     let mut model = "gpt-5-codex".to_string();
     let mut explicit_effort: Option<String> = None;
-    let mut prev_total = 0u64;
+    let mut codex_usage = crate::codex_log::Usage::default();
     let mut prev_ts_ms: Option<i64> = None;
 
     let mut reader = BufReader::new(file);
@@ -396,7 +407,7 @@ fn collect_codex_events(p: &Path, out: &mut Vec<RawEvent>) {
         }
         // Large tool output records usually carry no usage. Escaped JSON keys
         // and values still go through the regular parser.
-        if !line.contains("token_count")
+        if !line.contains("token_count") && !line.contains("token_usage_record")
             && !line.contains("turn_context")
             && !line.contains("session_meta")
             && !line.contains("\\u")
@@ -438,26 +449,8 @@ fn collect_codex_events(p: &Path, out: &mut Vec<RawEvent>) {
                 explicit_effort = Some(eff.to_string());
             }
             prev_ts_ms = ts_ms;
-        } else if typ == "event_msg"
-            && pl.get("type").and_then(|s| s.as_str()) == Some("token_count")
-        {
-            let Some(tot) = pl.pointer("/info/total_token_usage") else {
-                continue;
-            };
-            let total_tokens = tot
-                .get("total_tokens")
-                .and_then(|n| n.as_u64())
-                .unwrap_or(0);
-            if total_tokens <= prev_total {
-                continue;
-            }
-            prev_total = total_tokens;
-            let Some((date, timestamp_ms)) = event_time(ts_str) else {
-                continue;
-            };
-            let Some(last_u) = pl.pointer("/info/last_token_usage") else {
-                continue;
-            };
+        } else if let Some(last_u) = codex_usage.event(&v,Some(&sid)) {
+            let Some((date, timestamp_ms)) = event_time(ts_str) else {continue;};
             let in_tok = last_u
                 .get("input_tokens")
                 .and_then(|n| n.as_u64())
@@ -676,7 +669,7 @@ fn antigravity_session_id(path: &Path) -> Option<String> {
         .map(|id| id.to_string_lossy().into_owned())
 }
 
-fn history_paths(provider: &str, home: &Path) -> Vec<PathBuf> {
+pub(crate) fn history_paths(provider: &str, home: &Path) -> Vec<PathBuf> {
     if provider == "opencode" {
         let db = home.join("opencode.db");
         return db.is_file().then_some(db).into_iter().collect();
@@ -686,7 +679,7 @@ fn history_paths(provider: &str, home: &Path) -> Vec<PathBuf> {
             .into_iter()
             .flatten()
             .flatten()
-            .map(|dir| dir.path().join(".system_generated/logs/transcript.jsonl"))
+            .map(|dir| crate::harnesses::antigravity_transcript(&dir.path()))
             .filter(|path| path.is_file())
             .collect();
     }
@@ -696,6 +689,7 @@ fn history_paths(provider: &str, home: &Path) -> Vec<PathBuf> {
             6,
             "jsonl",
         ),
+        "dsh" => (vec![home.join("sessions")], 4, "jsonl"),
         "claude-code" => (vec![home.join("projects")], 4, "jsonl"),
         "gemini-cli" => (vec![home.to_owned()], 3, "json"),
         _ => return Vec::new(),
@@ -705,7 +699,8 @@ fn history_paths(provider: &str, home: &Path) -> Vec<PathBuf> {
         .flat_map(|dir| WalkDir::new(dir).max_depth(depth).into_iter().flatten())
         .filter(|entry| {
             entry.file_type().is_file()
-                && entry.path().extension().and_then(|e| e.to_str()) == Some(extension)
+                && (entry.path().extension().and_then(|e| e.to_str()) == Some(extension) || provider == "dsh" || provider=="codex" && crate::codex_log::accepts(entry.path()))
+                && (provider != "dsh" || matches!(entry.file_name().to_str(), Some("session.v4.jsonl" | "session.v4.jsonl.zstd")))
                 && (provider != "gemini-cli"
                     || entry
                         .path()
@@ -745,6 +740,7 @@ fn historical_sources(
     let mut ag_ids = HashSet::new();
     for provider in [
         "antigravity",
+        "dsh",
         "opencode",
         "codex",
         "claude-code",
@@ -777,6 +773,7 @@ fn historical_sources(
                 match provider {
                     "antigravity" => collect_antigravity_events(&path, &mut events),
                     "opencode" => collect_opencode_events(&path, &mut events),
+                    "dsh" => collect_dsh_events(&path, &mut events),
                     "codex" => collect_codex_events(&path, &mut events),
                     "claude-code" => collect_claude_code_events(&path, &mut events),
                     "gemini-cli" => collect_gemini_cli_events(&path, &mut events),

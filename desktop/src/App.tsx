@@ -190,7 +190,7 @@ export default function App({
   const [query, setQuery] = useState("");
   const [projectQuery, setProjectQuery] = useState("");
   const [kind, setKind] = useState<"main" | "subagent">("main");
-  const [archive, setArchive] = useState<ArchiveFilter>("all");
+  const [archive, setArchive] = useState<ArchiveFilter>("active");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [focusedKey, setFocusedKey] = useState<string>("");
   const [pendingTarget, setPendingTarget] = useState<VaultTarget | null>(null);

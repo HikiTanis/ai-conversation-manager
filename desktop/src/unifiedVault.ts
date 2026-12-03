@@ -13,16 +13,15 @@ export const writableProviders: readonly Provider[] = [
   "codex",
   "dsh",
   "antigravity",
+  "claude-code",
+  "gemini-cli",
+  "opencode",
 ];
 
 export function isWritableProvider(provider: Provider): boolean {
   return (
-    provider === "codex" || provider === "dsh" || provider === "antigravity"
+    writableProviders.includes(provider)
   );
-}
-
-export function canArchiveProvider(provider: Provider): boolean {
-  return provider === "dsh" || provider === "antigravity";
 }
 
 /** Composite session identity preserving source provider, data home, and native session ID. */
@@ -321,13 +320,11 @@ export function summarizeSelection(
   const hiddenSelected = selectedAll.filter((s) => !visibleSet.has(s.key)).length;
   const writableAll = selectedAll.filter((s) => s.writable);
   const readonlySelected = selectedAll.length - writableAll.length;
-  const writableMain = writableAll.filter((s) => !s.session.subagent);
+  const exportableMain = selectedAll.filter((s) => !s.session.subagent);
   const visibleWritable = visibleSessions.filter(
     (s) => selectedKeys.has(s.key) && s.writable,
   );
-  const visibleArchivable = visibleWritable.filter((s) =>
-    canArchiveProvider(s.provider),
-  );
+  const visibleArchivable = visibleSessions.filter((s) => selectedKeys.has(s.key));
 
   const countMap = new Map<Provider, { count: number; writable: boolean }>();
   for (const s of selectedAll) {
@@ -344,7 +341,7 @@ export function summarizeSelection(
     hiddenSelected,
     writableSelected: writableAll.length,
     readonlySelected,
-    backupGroups: groupByProviderHome(writableMain),
+    backupGroups: groupByProviderHome(exportableMain),
     visibleDeleteGroups: groupByProviderHome(visibleWritable),
     visibleArchiveGroups: groupByProviderHome(visibleArchivable),
     selectedByProvider,

@@ -67,6 +67,8 @@ impl Default for LiveSpeedState {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionQuota {
+    #[serde(default)]
+    pub observed_ms:i64,
     pub provider: String,
     pub source_label: String,
     pub plan_type: Option<String>,
@@ -1100,7 +1102,7 @@ pub fn parse_claude_statusline_quotas(statusline_path: &Path) -> Vec<Subscriptio
                         .or_else(|| r.as_i64().map(|s| format_epoch_ms(s * 1000)))
                 });
             quotas.push(SubscriptionQuota {
-                provider: "claude-code".to_string(),
+                observed_ms: 0, provider: "claude-code".to_string(),
                 source_label: "Claude Code 状态栏".to_string(),
                 plan_type: plan.clone(),
                 window_label: label.to_string(),
@@ -1168,7 +1170,7 @@ fn scan_claude_code_telemetry(
 pub fn parse_codex_session_detail(
     path: &Path,
 ) -> Result<(SessionTelemetryDetail, Vec<SubscriptionQuota>), String> {
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = crate::codex_log::open(path).map_err(|e| e.to_string())?;
     let mut session_id = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -1188,9 +1190,9 @@ pub fn parse_codex_session_detail(
     let mut tool_calls = Vec::new();
     let mut visible_replies = 0usize;
     let mut quotas = Vec::new();
-    let mut prev_total_tokens = 0u64;
+    let mut usage = crate::codex_log::Usage::default();
 
-    for line in BufReader::new(file).lines().flatten() {
+    for line in BufReader::new(file).lines().map_while(Result::ok) {
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -1261,22 +1263,14 @@ pub fn parse_codex_session_detail(
                     });
                 }
             }
-            "event_msg" if pl.get("type").and_then(|s| s.as_str()) == Some("token_count") => {
-                if let Some(tot) = pl.pointer("/info/total_token_usage") {
-                    let t_total = tot.get("total_tokens").and_then(|n| n.as_u64()).unwrap_or(0);
-                    last_total_in = tot.get("input_tokens").and_then(|n| n.as_u64()).unwrap_or(last_total_in);
-                    last_total_out = tot.get("output_tokens").and_then(|n| n.as_u64()).unwrap_or(last_total_out);
-                    last_total_cache = tot.get("cached_input_tokens").and_then(|n| n.as_u64()).unwrap_or(last_total_cache);
-                    last_total_cache_w = tot.get("cache_write_input_tokens").and_then(|n| n.as_u64()).unwrap_or(last_total_cache_w);
-                    last_total_reason = tot.get("reasoning_output_tokens").and_then(|n| n.as_u64()).unwrap_or(last_total_reason);
-
-                    if t_total > prev_total_tokens {
-                        prev_total_tokens = t_total;
-                        if let Some(last_u) = pl.pointer("/info/last_token_usage") {
+            "token_usage_record" | "event_msg" if typ=="token_usage_record" || pl["type"]=="token_count" => {
+                if let Some(last_u)=usage.event(&v,Some(&session_id)){
                             let li = last_u.get("input_tokens").and_then(|n| n.as_u64()).unwrap_or(0);
                             let lo = last_u.get("output_tokens").and_then(|n| n.as_u64()).unwrap_or(0);
                             let lc = last_u.get("cached_input_tokens").and_then(|n| n.as_u64()).unwrap_or(0);
                             let lr = last_u.get("reasoning_output_tokens").and_then(|n| n.as_u64()).unwrap_or(0);
+                            last_total_in+=li;last_total_out+=lo;last_total_cache+=lc;last_total_reason+=lr;
+                            last_total_cache_w+=last_u["cache_write_input_tokens"].as_u64().unwrap_or(0);
                             let est = estimate_api_cost_usd(
                                 model.as_deref().unwrap_or("gpt-5-codex"),
                                 li,
@@ -1302,10 +1296,8 @@ pub fn parse_codex_session_detail(
                                 api_estimated_usd: est,
                                 tool_names: Vec::new(),
                             });
-                        }
-                    }
                 }
-                if let Some(rl) = pl.get("rate_limits") {
+                if let Some(rl) = pl.get("rate_limits").filter(|r| r["limit_id"].as_str().is_none_or(|id| id.eq_ignore_ascii_case("codex"))) {
                     let plan = rl.get("plan_type").and_then(|s| s.as_str()).map(String::from);
                     let mut current_q = Vec::new();
                     for (slot, fallback_label) in [("primary", "主窗口额度"), ("secondary", "次窗口额度")] {
@@ -1323,7 +1315,7 @@ pub fn parse_codex_session_detail(
                                 .and_then(|n| n.as_i64())
                                 .map(|s| format_epoch_ms(s * 1000));
                             current_q.push(SubscriptionQuota {
-                                provider: "codex".to_string(),
+                                observed_ms: v["timestamp"].as_str().map(parse_iso_ms).unwrap_or(0), provider: "codex".to_string(),
                                 source_label: "Codex 本地 Rollout".to_string(),
                                 plan_type: plan.clone(),
                                 window_label: win_label,
@@ -1338,7 +1330,7 @@ pub fn parse_codex_session_detail(
                             });
                         }
                     }
-                    if !current_q.is_empty() {
+                    if !current_q.is_empty() && (quotas.is_empty() || current_q[0].observed_ms >= quotas.last().map(|q:&SubscriptionQuota|q.observed_ms).unwrap_or(0)) {
                         quotas = current_q;
                     }
                 }
@@ -1417,13 +1409,7 @@ fn scan_codex_telemetry(home: &Path, cache: &mut FileSummaryCache) -> (Vec<Sessi
         .max_depth(6)
         .into_iter()
         .flatten()
-        .filter(|e| {
-            e.path().is_file()
-                && e.path()
-                    .file_name()
-                    .map(|n| n.to_string_lossy().ends_with(".jsonl"))
-                    .unwrap_or(false)
-        })
+        .filter(|e| e.file_type().is_file() && crate::codex_log::accepts(e.path()))
         .map(|e| {
             let mt = e
                 .metadata()
@@ -1437,10 +1423,10 @@ fn scan_codex_telemetry(home: &Path, cache: &mut FileSummaryCache) -> (Vec<Sessi
     files.sort_by(|a, b| b.1.cmp(&a.1));
 
     let mut out = Vec::new();
-    let mut latest_quotas = Vec::new();
+    let mut latest_quotas:Vec<SubscriptionQuota> = Vec::new();
     for (p, _) in files.into_iter().take(20) {
         if let Ok((summary, quotas)) = cache.summary(&p, "codex", || parse_codex_session_detail(&p)) {
-            if latest_quotas.is_empty() && !quotas.is_empty() {
+            if !quotas.is_empty() && (latest_quotas.is_empty() || quotas[0].observed_ms > latest_quotas[0].observed_ms) {
                 latest_quotas = quotas;
             }
             out.push(summary);
@@ -1702,6 +1688,13 @@ pub fn build_cached_telemetry_snapshot(
         scan_claude_code_telemetry(&home_for("claude-code"), cache, claude_statusline_path);
     let (cx_sessions, cx_quotas) = scan_codex_telemetry(&home_for("codex"), cache);
     let gm_sessions = scan_gemini_cli_telemetry(&home_for("gemini-cli"), cache);
+    let mut dsh_logs = crate::history::history_paths("dsh", &home_for("dsh"));
+    dsh_logs.sort_by_cached_key(|p| std::cmp::Reverse(fs::metadata(p).and_then(|m| m.modified()).ok()));
+    for path in dsh_logs.into_iter().take(30) {
+        if let Ok((summary,_)) = cache.summary(&path,"dsh",||crate::dsh_log::parse_detail(&path).map(|d|(d,Vec::new()))) {
+            all_sessions.push(summary);
+        }
+    }
     cache.entries.retain(|_, entry| entry.seen);
 
     // Guard against double-counting between Antigravity desktop / agy CLI and Gemini CLI
@@ -1733,7 +1726,7 @@ pub fn build_cached_telemetry_snapshot(
     quotas.extend(cx_quotas);
     if cc_quotas.is_empty() {
         quotas.push(SubscriptionQuota {
-            provider: "claude-code".to_string(),
+            observed_ms: 0, provider: "claude-code".to_string(),
             source_label: "Claude Code 状态栏".to_string(),
             plan_type: None,
             window_label: "5h / 7d 订阅额度".to_string(),
@@ -1847,7 +1840,7 @@ pub fn build_cached_telemetry_snapshot(
     project_attributions.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
     let scanned_sessions = all_sessions.len();
     let scan_scope_note = format!(
-        "基于近期扫描的 {scanned_sessions} 条会话汇总（OpenCode ≤40 · Claude ≤30 · Codex ≤20；全历史请看用量历史）"
+        "基于近期扫描的 {scanned_sessions} 条会话汇总（OpenCode ≤40 · Claude ≤30 · Codex ≤20 · DSH ≤30；全历史请看用量历史）"
     );
 
     TelemetrySnapshot {
@@ -1902,6 +1895,13 @@ pub fn get_session_telemetry_detail(
             parse_antigravity_transcript_detail(&p, session_id, None, session_id, "Antigravity", "")
         }
         "opencode" => parse_opencode_session_detail(&home, session_id),
+        "dsh" => {
+            let path = Path::new(session_path.ok_or("Missing DSH session file path")?).canonicalize().map_err(|e|e.to_string())?;
+            if !path.starts_with(home.join("sessions").canonicalize().map_err(|e|e.to_string())?) {return Err("Invalid DSH session path".into());}
+            let detail = crate::dsh_log::parse_detail(&path)?;
+            if detail.summary.session_id != session_id {return Err("DSH session header mismatch".into());}
+            Ok(detail)
+        }
         "claude-code" => {
             let p = session_path
                 .map(PathBuf::from)

@@ -9,6 +9,12 @@ By default, the application only makes optional outbound requests in two narrow 
 1. **In-app update checks** (can be disabled individually in the Updates dialog or globally via **Air-Gap Offline Mode**): reads public release metadata from `https://github.com/HikiTanis/ai-conversation-manager` / GitHub API to check for stable updates. No conversation content, paths, or machine identifiers are sent.
 2. **Installer WebView2 bootstrap** (Setup.exe only): if Microsoft Edge WebView2 Runtime is missing on Windows, the NSIS installer may download the official Microsoft WebView2 bootstrapper.
 
+Starting in beta.2, enabling local usage monitoring watches the six configured session stores for changes, including OpenCode database and WAL updates. This monitoring works offline. Turning usage monitoring off stops the watcher. PrismDeck-only archive choices are stored separately in the application data directory in `vault.sqlite`, keyed by source, data home and session ID.
+
+Beta.2 also supports local raw transcript packages for Claude Code, Gemini CLI and OpenCode. Claude Code and Gemini CLI original-path restore skips matching files and stops on conflicting content. Moving one of their transcripts to trash renames its file inside the source data directory. Explicit purge removes the trash file.
+
+OpenCode imports are transactional SQLite writes. A recoverable deletion stores the selected session tree in the same database, in `prismdeck_trash_v1`. Explicit purge removes that entry. Export a separate package to keep a copy outside the database.
+
 If you enable OpenCode SSE, PrismDeck connects to the server address you configure (default `http://127.0.0.1:4096`). It estimates live output speed from the last four seconds of text deltas. **Air-Gap Offline Mode** disables the SSE connection and update checks.
 
 ## Zero-credential quota observation
@@ -37,7 +43,7 @@ For Codex, inspection, backup, dry-run, `.jsonl.zst` decoding, and import run in
   - WebView preferences and update staging files under `%LOCALAPPDATA%\io.github.hikitanis.aiconversationmanager\`.
   - Desktop preview snapshots under `%LOCALAPPDATA%\CodexConversationManager\PreviewCache-v1` (unencrypted, 24-hour expiration, ~512 MiB cleanup budget; source changes or deletion invalidate reuse).
   - Privacy settings and the opt-in SQLite FTS5 search index under `%LOCALAPPDATA%\PrismDeck\`. Aggregated usage reports are cached in memory.
-- **User-initiated writes (Codex / Antigravity / DSH only)**:
+- **User-initiated writes in the published beta (Codex / Antigravity / DSH)**:
   - Formal backup packages (`.codexchat`/`.codexproject`, `.agchat`/`.agproject`, `.dshchat`/`.dshproject`) written only to user-selected output paths.
   - App-trash records and pre-write safety copies stored inside the respective provider's active data directory until restored or permanently purged.
   - Import, archive, deletion, and recovery mutations inside the selected writable provider's data directory, or user-confirmed project folder restoration/removal.

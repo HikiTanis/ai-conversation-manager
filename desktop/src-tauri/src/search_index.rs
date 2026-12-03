@@ -327,6 +327,7 @@ pub fn rebuild_index(
         .map_err(|e| e.to_string())?;
 
     let providers = [
+        "dsh",
         "opencode",
         "antigravity",
         "claude-code",
@@ -516,6 +517,7 @@ mod tests {
         assert!(!db.exists());
 
         let homes: HashMap<_, _> = [
+            "dsh",
             "opencode",
             "antigravity",
             "claude-code",

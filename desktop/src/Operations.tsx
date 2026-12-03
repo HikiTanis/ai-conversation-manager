@@ -47,6 +47,9 @@ type MultiDeleteRow = {
 
 function detectProviderFromPackagePath(path: string): Provider | null {
   const low = path.trim().toLocaleLowerCase();
+  if (low.endsWith(".claude-codechat")) return "claude-code";
+  if (low.endsWith(".opencodechat")) return "opencode";
+  if (low.endsWith(".gemini-clichat")) return "gemini-cli";
   if (low.endsWith(".agchat") || low.endsWith(".agproject")) return "antigravity";
   if (low.endsWith(".dshchat") || low.endsWith(".dshproject")) return "dsh";
   if (
@@ -124,6 +127,8 @@ export function Operations({
   const effectiveHome: string =
     active?.home ?? effectiveCatalog?.home ?? home;
   const antigravity = effectiveProvider === "antigravity";
+  const nativeTranscript = effectiveProvider === "claude-code" || effectiveProvider === "gemini-cli" || effectiveProvider === "opencode";
+  const originalIdentity = antigravity || nativeTranscript;
   const [files, setFiles] = useState(false),
     [output, setOutput] = useState("");
   const [projects, setProjects] = useState<string[]>([]);
@@ -199,7 +204,7 @@ export function Operations({
     effectiveCatalog?.projects
       .flatMap((p) => p.sessions)
       .filter((s) => active?.ids.includes(s.id)) || [];
-  const canProcessProject =
+  const canProcessProject = !nativeTranscript &&
     deletingSessions.length > 0 &&
     deletingSessions.every((s) => !s.subagent) &&
     ((!active?.batch && !antigravity) ||
@@ -724,8 +729,8 @@ export function Operations({
         .join(" · ");
       setConfirmation({
         description: t(
-          `按来源分组更新归档状态：${summaryLines}。请先退出相关客户端。`,
-          `Update archive status by source: ${summaryLines}. Close the target clients first.`,
+          `按来源分组归档：${summaryLines}。DSH 与 Antigravity 在支持时同步至客户端，其余来源只更新 PrismDeck。`,
+          `Archive by source: ${summaryLines}. DSH and Antigravity sync where supported. Other sources update in PrismDeck.`,
         ),
         request: { action: next.action, ids: next.ids },
       });
@@ -766,7 +771,10 @@ export function Operations({
       );
     if (next.action === "archive" || next.action === "unarchive")
       setConfirmation({
-        description: t(
+        description: resolvedProvider !== "dsh" && resolvedProvider !== "antigravity" ? t(
+          "只更新 PrismDeck 中的归档状态。可在「已归档」里恢复显示。",
+          "Update the archive status in PrismDeck. Use the Archived filter to restore visibility.",
+        ) : t(
           `更新所选 ${resolvedIds.length} 条对话的归档状态。请先退出 ${providerNames[resolvedProvider]}。`,
           `Update archive status for ${resolvedIds.length} selected conversations. Close ${providerNames[resolvedProvider]} first.`,
         ),
@@ -804,6 +812,9 @@ export function Operations({
                       {
                         name: t("备份包", "Backup"),
                         extensions: [
+                          "claude-codechat",
+                          "gemini-clichat",
+                          "opencodechat",
                           "codexchat",
                           "codexproject",
                           "codexpack",
@@ -837,10 +848,10 @@ export function Operations({
   }
   const importRequest = {
     package: packagePath,
-    target: antigravity && !restoreFiles ? "" : target,
-    map,
+    target: originalIdentity && !restoreFiles ? "" : target,
+    map: nativeTranscript ? false : map,
     restoreFiles,
-    ...(antigravity ? {} : { mode }),
+    ...(originalIdentity ? {} : { mode }),
     conflict,
   };
   function prepareImport() {
@@ -848,7 +859,7 @@ export function Operations({
     setTrash(null);
     setError("");
     setLog("");
-    const identityPolicy = antigravity
+    const identityPolicy = nativeTranscript ? t("保留原始编号和数据目录内的相对位置", "Keep the original ID and relative session path") : antigravity
       ? t(
           "保留 Antigravity 对话编号和原项目归属",
           "Keep Antigravity conversation IDs and original project assignments",
@@ -1007,7 +1018,7 @@ export function Operations({
                   </p>
                 )}
                 {summary.projects.length > 1 &&
-                  (!antigravity || restoreFiles) && (
+                  (!originalIdentity || restoreFiles) && (
                     <p>
                       {t(
                         "请选择项目总目录，各项目会还原到独立子目录。",
@@ -1020,7 +1031,7 @@ export function Operations({
             <span className="section-label">
               {t("02 · 还原位置", "02 · Destination")}
             </span>
-            {!antigravity && (
+            {!originalIdentity && (
               <label>
                 <Input
                   type="checkbox"
@@ -1034,6 +1045,7 @@ export function Operations({
                 )}
               </label>
             )}
+            {nativeTranscript && <p className="field-help">{t("按原编号还原会话。相同文件会跳过，遇到不同内容会停止。", "Restore original session IDs. Identical files are skipped. Conflicting contents stop the restore.")}</p>}
             {antigravity && (
               <p className="field-help">
                 {t(
@@ -1042,7 +1054,7 @@ export function Operations({
                 )}
               </p>
             )}
-            {(!antigravity || restoreFiles) && (
+            {(!originalIdentity || restoreFiles) && (
               <div className="row">
                 <Input
                   aria-label={
@@ -1070,7 +1082,7 @@ export function Operations({
             <span className="section-label">
               {t("03 · 导入选项", "03 · Import options")}
             </span>
-            {!antigravity && (
+            {!originalIdentity && (
               <>
                 <label>
                   {t("对话冲突策略", "Conversation conflicts")}
@@ -1143,7 +1155,7 @@ export function Operations({
                   running ||
                   summaryBusy ||
                   !summary ||
-                  ((map || restoreFiles) && !target.trim())
+                  (((!originalIdentity && map) || restoreFiles) && !target.trim())
                 }
                 onClick={() => {
                   setActive(null);
@@ -1160,7 +1172,7 @@ export function Operations({
                   running ||
                   summaryBusy ||
                   !summary ||
-                  ((map || restoreFiles) && !target.trim())
+                  (((!originalIdentity && map) || restoreFiles) && !target.trim())
                 }
                 onClick={prepareImport}
               >
@@ -1202,9 +1214,9 @@ export function Operations({
                 {writableProviders
                   .filter((p) =>
                     active.action === "repair"
-                      ? p !== "dsh"
+                      ? p === "codex" || p === "antigravity"
                       : active.action === "recover"
-                        ? p !== "codex"
+                        ? p === "dsh" || p === "antigravity"
                         : true,
                   )
                   .map((p) => (
@@ -1421,7 +1433,7 @@ export function Operations({
                   {t("仅对话", "Conversations only")}
                 </Button>
                 <Button
-                  disabled={running}
+                  disabled={running || nativeTranscript}
                   aria-pressed={files}
                   className={files ? "chosen" : ""}
                   onClick={() => {

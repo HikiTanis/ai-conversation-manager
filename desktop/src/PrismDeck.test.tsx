@@ -234,7 +234,7 @@ test("buildUnifiedVault groups by workspace path, preserves POSIX case, disambig
   expect(vault.projects[1].title).toBe("未关联项目");
 });
 
-test("Cross-source backup creates separate packages per writable source and retries only failed groups", async () => {
+test("Cross-source backup creates separate packages per selected source and retries only failed groups", async () => {
   const user = userEvent.setup();
   let agAttempts = 0;
   const operate = vi.fn(async (req) => {
@@ -253,17 +253,18 @@ test("Cross-source backup creates separate packages per writable source and retr
   await user.click(screen.getByRole("checkbox", { name: "选择 OpenCode 对话管理功能" }));
 
   // Honest multi-source summary
-  expect(screen.getByText(/已选 3 条，可备份 2 条，将生成 2 个包/)).toBeTruthy();
+  expect(screen.getByText(/已选 3 条，可备份 3 条，将生成 3 个包/)).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "备份所选对话…" }));
   const dialog = screen.getByRole("dialog", { name: "按来源分组创建备份" });
   await user.type(within(dialog).getByRole("textbox", { name: /Codex/ }), "E:\\c.codexchat");
   await user.type(within(dialog).getByRole("textbox", { name: /Antigravity/ }), "E:\\a.agchat");
+  await user.type(within(dialog).getByRole("textbox", { name: /OpenCode/ }), "E:\\o.opencodechat");
   await user.click(within(dialog).getByRole("button", { name: "开始分包备份" }));
 
   // Codex succeeded, Antigravity failed -> retry runs ONLY Antigravity!
-  await within(dialog).findByText(/1 组已完成，1 组失败/);
-  expect(operate).toHaveBeenCalledTimes(2);
+  await within(dialog).findByText(/2 组已完成，1 组失败/);
+  expect(operate).toHaveBeenCalledTimes(3);
   expect(operate).toHaveBeenCalledWith(
     expect.objectContaining({
       action: "backup",
@@ -275,9 +276,9 @@ test("Cross-source backup creates separate packages per writable source and retr
   );
 
   await user.click(within(dialog).getByRole("button", { name: "重试失败组" }));
-  await within(dialog).findByText(/全部 2 个来源备份包均已生成完成/);
+  await within(dialog).findByText(/全部 3 个来源备份包均已生成完成/);
   // Total 3 calls (Codex x1, Antigravity x2) — Codex was NOT re-executed!
-  expect(operate).toHaveBeenCalledTimes(3);
+  expect(operate).toHaveBeenCalledTimes(4);
   expect(operate).toHaveBeenLastCalledWith(
     expect.objectContaining({ provider: "antigravity", action: "backup" }),
   );
