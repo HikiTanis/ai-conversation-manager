@@ -7,7 +7,7 @@ All notable changes are documented here. The project follows semantic versioning
 ### 品牌升级与视觉体验
 
 - 正式升级展示名为 **PrismDeck（棱镜台）**，作为 `AI Conversation Manager` 的 v3.0 公开测试版在原仓库持续演进；保留原有应用标识、历史备份格式与旧版 Windows 更新器升级链兼容。
-- 全面落地 Liquid Glass 液态玻璃视觉体系，支持 Windows 11 原生 Acrylic/Mica 材质、浅/深双玻璃主题、透明度档位与零模糊虚拟滚动；新增系统托盘弹出浮窗（支持图钉固定）、透明置顶悬浮球（Orb HUD）、迷你悬浮条与任务栏状态贴片。
+- 全面落地 Liquid Glass 液态玻璃视觉体系，支持 Windows 11 原生 Acrylic/Mica 材质、浅/深双玻璃主题、透明度档位与零模糊虚拟滚动；新增系统托盘弹出浮窗（支持图钉固定）、透明置顶悬浮球（Orb HUD）与任务栏状态贴片。
 
 ### 多 Harness 统一工作区与实时观测
 

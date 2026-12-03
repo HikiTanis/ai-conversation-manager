@@ -34,7 +34,7 @@ For Codex, inspection, backup, dry-run, `.jsonl.zst` decoding, and import run in
 ## Local data the application can write
 
 - **App preferences & caches**:
-  - Application preferences, glass/HUD settings, offline mode, and update staging files under `%LOCALAPPDATA%\io.github.hikitanis.aiconversationmanager\`.
+  - WebView preferences and update staging files under `%LOCALAPPDATA%\io.github.hikitanis.aiconversationmanager\`.
   - Desktop preview snapshots under `%LOCALAPPDATA%\CodexConversationManager\PreviewCache-v1` (unencrypted, 24-hour expiration, ~512 MiB cleanup budget; source changes or deletion invalidate reuse).
   - Privacy settings and the opt-in SQLite FTS5 search index under `%LOCALAPPDATA%\PrismDeck\`. Aggregated usage reports are cached in memory.
 - **User-initiated writes (Codex / Antigravity / DSH only)**:
